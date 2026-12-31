@@ -47,6 +47,16 @@ const fillsScreen = (name) => async (page, { check }) => {
   if (m.tools) check('toolbar sits above the home bar', m.tools <= m.h - 34 && m.tools > m.h - 80, `bottom at ${m.tools} of ${m.h}`);
   await page.screenshot({ path: fileURLToPath(new URL(`../../e2e-kit/out/${name}/standalone.png`, import.meta.url)) });
   await setStandalone(false);
+  // Cards and tiles carry high z-indexes; none may show through a pop-up
+  const poking = await page.evaluate(() => {
+    const el = document.querySelector('#modal'), was = el.classList.contains('hidden');
+    el.classList.remove('hidden');
+    let n = 0;
+    for (let x = 10; x < innerWidth; x += 20) for (let y = 10; y < innerHeight; y += 20) if (!document.elementFromPoint(x, y)?.closest('#modal')) n++;
+    el.classList.toggle('hidden', was);
+    return n;
+  });
+  check('pop-ups cover everything', poking === 0, `${poking} points show through`);
 };
 
 let failed = 0;

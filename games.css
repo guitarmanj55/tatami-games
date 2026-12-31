@@ -42,7 +42,7 @@ a.big, .mini-row a { color: inherit; text-decoration: none; -webkit-touch-callou
 .tool.ready span { color: var(--gold); }
 
 /* ---------- Solitaire ---------- */
-.sol-board { position: relative; flex: 1; min-height: 0; touch-action: none; }
+.sol-board { position: relative; isolation: isolate; flex: 1; min-height: 0; touch-action: none; }
 .slot, .pc { position: absolute; left: 0; top: 0; width: var(--cw); height: var(--ch); border-radius: calc(var(--cw) * .12); }
 .slot {
   display: grid; place-items: center; border: 2px dashed color-mix(in srgb, var(--text) 18%, transparent);
@@ -83,7 +83,7 @@ a.big, .mini-row a { color: inherit; text-decoration: none; -webkit-touch-callou
 .pc.shake .pc-in { animation: shake .35s; }
 
 /* ---------- Mahjong ---------- */
-.mj-board { position: relative; flex: 1; min-height: 0; }
+.mj-board { position: relative; isolation: isolate; flex: 1; min-height: 0; }
 .mt {
   position: absolute; width: calc(var(--tw) - 1px); height: calc(var(--th) - 1px); border-radius: calc(var(--tw) * .14);
   background: #e9dcbd; cursor: pointer;
