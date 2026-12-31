@@ -59,7 +59,7 @@ function load() {
   const s = readJSON(MJ_KEY);
   return s ? { ...d, ...s, stats: { ...d.stats, ...s.stats, best: { ...(s.stats && s.stats.best) }, wins: { ...(s.stats && s.stats.wins) } } } : d;
 }
-let S = load();
+const S = load();
 const persist = () => writeJSON(MJ_KEY, S);
 const validGame = g => g && BOARDS[g.layout] && Array.isArray(g.faces) && g.faces.length === BOARDS[g.layout].tiles.length && Array.isArray(g.history);
 if (!validGame(S.current)) S.current = null;

@@ -31,7 +31,7 @@ a.big, .mini-row a { color: inherit; text-decoration: none; -webkit-touch-callou
 #screen-home > .hub-back { position: absolute; top: 0; left: 0; z-index: 3; }
 
 /* ---------- Shared game page frame ---------- */
-.play-page #app { height: 100dvh; display: flex; flex-direction: column; padding-left: 8px; padding-right: 8px; overflow: hidden; }
+.play-page #app { height: var(--screen-h); display: flex; flex-direction: column; padding-left: 8px; padding-right: 8px; overflow: hidden; }
 .play-page .screen.active { flex: 1; min-height: 0; gap: 8px; }
 .play-page #screen-game { align-items: stretch; }
 .play-page #screen-menu.active { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 6px 16px; margin: 0 -2px; }

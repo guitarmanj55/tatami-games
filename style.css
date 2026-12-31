@@ -65,7 +65,12 @@
 
 /* ---------- Base ---------- */
 * { box-sizing: border-box; margin: 0; padding: 0; }
+/* Full-screen height. iOS home-screen apps report 100dvh one status bar short, which leaves a dead strip at the
+   bottom; 100lvh is the whole screen there. In a browser tab, dvh keeps things clear of the toolbar. */
+:root { --screen-h: 100dvh; }
+@media (display-mode: standalone), (display-mode: fullscreen) { :root { --screen-h: 100lvh; } }
 html, body { min-height: 100%; }
+body { min-height: var(--screen-h); }
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   color: var(--text); background: var(--bg);
@@ -73,7 +78,7 @@ body {
   touch-action: manipulation; overscroll-behavior: none; -webkit-text-size-adjust: 100%;
 }
 body::before {
-  content: ''; position: fixed; inset: 0; z-index: -1;
+  content: ''; position: fixed; inset: 0 0 auto; height: var(--screen-h); z-index: -1;
   background:
     radial-gradient(130% 55% at 50% -8%, var(--bg2), transparent 70%),
     radial-gradient(90% 50% at 100% 110%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
@@ -98,7 +103,7 @@ svg.coin { width: 18px; height: 18px; fill: var(--gold); stroke: color-mix(in sr
 .hidden { display: none !important; }
 
 #app {
-  max-width: 520px; margin: 0 auto; min-height: 100dvh;
+  max-width: 520px; margin: 0 auto; min-height: var(--screen-h);
   padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 16px);
 }
 .screen { display: none; }
@@ -152,7 +157,7 @@ h1, h2, h3 { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; l
 .hero .tag { color: var(--muted); font-size: 13px; margin-top: 6px; padding: 0 24px; }
 
 /* falling petals, home screen only */
-.petals { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.petals { position: fixed; inset: 0 0 auto; height: var(--screen-h); pointer-events: none; z-index: 0; overflow: hidden; }
 .petals i {
   position: absolute; top: -20px; width: 10px; height: 8px; border-radius: 80% 0 80% 0;
   background: #f7a8b8; opacity: .75; animation: fall linear infinite;
@@ -262,7 +267,7 @@ h1, h2, h3 { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; l
 .locked-note div { font-size: 46px; margin-bottom: 8px; }
 
 /* ---------- Game ---------- */
-#screen-game { --bs: max(270px, min(calc(100vw - 28px), 492px, calc(100dvh - 350px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))); align-items: center; gap: 10px; position: relative; }
+#screen-game { --bs: max(270px, min(calc(100vw - 28px), 492px, calc(var(--screen-h) - 350px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))); align-items: center; gap: 10px; position: relative; }
 #screen-game .topbar { width: 100%; }
 .g-stats { width: var(--bs); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 15px; min-height: 24px; }
 .g-stats .heart { color: var(--error); font-size: 20px; margin-right: 2px; transition: all .3s; }
@@ -343,7 +348,7 @@ h1, h2, h3 { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; l
 
 .numpad { width: var(--bs); display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; }
 .key {
-  height: clamp(56px, calc(100dvh - var(--bs) - 330px), 78px); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  height: clamp(56px, calc(var(--screen-h) - var(--bs) - 330px), 78px); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line); transition: transform .08s;
 }
 .key span { font-size: 26px; font-weight: 600; font-family: var(--digit-font); color: var(--text); line-height: 1.1; }
@@ -390,9 +395,9 @@ h1, h2, h3 { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; l
 .ach.locked .ai { filter: grayscale(1); }
 
 /* ---------- Modal ---------- */
-.modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: fadeIn .2s; }
+.modal { position: fixed; inset: 0 0 auto; height: var(--screen-h); z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: fadeIn .2s; }
 .modal-card {
-  width: 100%; max-width: 400px; max-height: calc(100dvh - 40px); overflow-y: auto; -webkit-overflow-scrolling: touch;
+  width: 100%; max-width: 400px; max-height: calc(var(--screen-h) - 40px); overflow-y: auto; -webkit-overflow-scrolling: touch;
   background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line); border-radius: 24px; padding: 22px 18px 18px;
   text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,.5); animation: rise .28s cubic-bezier(.2,1.4,.4,1);
 }
@@ -433,7 +438,7 @@ h1, h2, h3 { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; l
 textarea.code { width: 100%; height: 90px; margin-top: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--cell); color: var(--text); padding: 10px; font: 12px ui-monospace, monospace; resize: none; -webkit-user-select: text; user-select: text; }
 
 /* ---------- Overlays ---------- */
-.loading { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 16px; background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; color: var(--muted); }
+.loading { position: fixed; inset: 0 0 auto; height: var(--screen-h); z-index: 60; display: grid; place-content: center; justify-items: center; gap: 16px; background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; color: var(--muted); }
 .ink-spin { width: 56px; height: 56px; border: 4px solid var(--line); border-top-color: var(--accent); border-right-color: var(--accent2); border-radius: 30%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #toast {

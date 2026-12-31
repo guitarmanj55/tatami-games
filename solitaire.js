@@ -18,7 +18,7 @@ function load() {
   const s = readJSON(SOL_KEY);
   return s ? { ...d, ...s, stats: { ...d.stats, ...s.stats } } : d;
 }
-let S = load();
+const S = load();
 const persist = () => writeJSON(SOL_KEY, S);
 
 function newDeal(draw) {
