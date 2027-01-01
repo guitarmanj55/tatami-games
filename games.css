@@ -30,6 +30,30 @@ a.big, .mini-row a { color: inherit; text-decoration: none; -webkit-touch-callou
 #screen-home { position: relative; }
 #screen-home > .hub-back { position: absolute; top: 0; left: 0; z-index: 3; }
 
+/* Home screens (hub and Sudoku) and the game pages never scroll. The lock goes on html only: on body as well, iOS
+   could clip the page a status bar short. Shorter or sideways screens can't fit a home, so there it still scrolls. */
+html:has(.play-page) { overflow: hidden; }
+@media (orientation: portrait) and (min-height: 760px) {
+  html:has(#screen-home.active) { overflow: hidden; }
+  #app:has(> #screen-home.active) { height: var(--screen-h); display: flex; flex-direction: column; padding-bottom: calc(env(safe-area-inset-bottom) + 4px); }
+  #screen-home.active { flex: 1; min-height: 0; gap: 8px; justify-content: space-between; }
+  #screen-home > * { flex: none; }
+  #screen-home .hero { padding: 8px 0 22px; }
+  #screen-home .hero .sun { top: 2px; width: 150px; height: 150px; margin-left: -75px; }
+  #screen-home .hero .seal { margin-top: 22px; }
+  #screen-home .hero h1 { margin-top: 8px; }
+  /* one line each, so a long save can't push the bottom row off */
+  #screen-home .big > span:nth-child(2), #screen-home .pinfo { min-width: 0; }
+  #screen-home .big small, #screen-home .ptitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Sudoku with a puzzle to continue has one more row */
+  #screen-home:has([data-go="resume"]) .hero { padding: 2px 0 12px; }
+  #screen-home:has([data-go="resume"]) .hero .sun { width: 108px; height: 108px; margin-left: -54px; }
+  #screen-home:has([data-go="resume"]) .hero .seal { width: 50px; height: 50px; font-size: 28px; margin-top: 12px; }
+  #screen-home:has([data-go="resume"]) .hero h1 { font-size: 30px; margin-top: 4px; }
+  #screen-home:has([data-go="resume"]) .hero .tag { display: none; }
+  #screen-home:has([data-go="resume"]) .big { padding-top: 11px; padding-bottom: 11px; }
+}
+
 /* 詰 is the checkmate mark in shogi */
 .stuck-mark { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; color: var(--accent); }
 @media (max-height: 500px) { .stuck-mark ~ .m-btns { display: grid; grid-template-columns: 1fr 1fr; } }

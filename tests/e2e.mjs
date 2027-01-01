@@ -66,7 +66,7 @@ function oneMoveDeal() {
       const g = deal(deck, 3), ace = g.tab[t].at(-1);
       if (ace % 13) continue;
       g.tab[t].pop(); g.found[ace / 13].push(ace); g.hid[t] = Math.max(0, t - 1);
-      if (stuck(g)) return { game: deal(deck, 3), ace };
+      if (stuck(g) && !stuck(deal(deck, 3))) return { game: deal(deck, 3), ace };
     }
   }
 }
@@ -117,9 +117,33 @@ const mahjongStuck = async (page) => {
   return dealt;
 };
 
+// The fullest each home gets: every game under way, big numbers, a long title. It must still fit without scrolling.
+const richSudoku = (s) => Object.assign(s, { xp: 987654, gold: 99999 });
+const hubFull = async (page) => {
+  await solitairePlaying(page);
+  const sol = await saved(page, SOLITAIRE);
+  await mahjongPlaying(page);
+  const mj = await saved(page, MAHJONG);
+  await newSudoku(page);
+  const su = richSudoku(await saved(page, SUDOKU));
+  Object.assign(sol.current, { moves: 1288, draw: 3 });
+  su.current.elapsed = 35999;
+  mj.current.history.push([0, 1, 1, 1]);
+  await withSave(page, '/', SUDOKU, () => su);
+  await page.evaluate(([a, b, c, d]) => { localStorage.setItem(a, JSON.stringify(b)); localStorage.setItem(c, JSON.stringify(d)); }, [SOLITAIRE, sol, MAHJONG, mj]);
+  await page.reload({ waitUntil: 'load' });
+  if (await page.locator('.live').count() !== 3) throw new Error('not every game is under way');
+};
+const sudokuHomeFull = async (page) => {
+  await newSudoku(page);
+  await withSave(page, '/sudoku.html', SUDOKU, (s) => { s.current.elapsed = 35999; return richSudoku(s); });
+  await page.locator('[data-go=resume]').waitFor();
+};
+
 const SCREENS = {
-  'tatami-games': [popup('records', go('records')), popup('settings', go('settings'))],
+  'tatami-games': [{ name: 'every game under way', open: hubFull, locked: true }, popup('records', go('records')), popup('settings', go('settings'))],
   'tatami-sudoku': [
+    { name: 'home with a puzzle to continue', open: sudokuHomeFull, locked: true },
     { name: 'playing', open: newSudoku },
     { name: 'paused', open: async (page) => { await newSudoku(page); await page.click('#g-pause'); } },
     popup('won', lastSquare(true)),
