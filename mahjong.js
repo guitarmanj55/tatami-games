@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-const { $, MJ_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, show, activeScreen, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, confetti } = Common;
+const { $, MJ_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, show, activeScreen, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti } = Common;
 const { LAYOUTS, build, isFree, matches, deal, reshuffle, freePairs } = Mahjong;
 const BOARDS = Object.fromEntries(LAYOUTS.map(L => [L.id, build(L)]));
 const layoutById = id => LAYOUTS.find(L => L.id === id);
@@ -96,7 +96,7 @@ let G = null, B = null, tileEl = [], sel = -1, busy = false;
 function startBoard(id) {
   const B0 = BOARDS[id], seed = newSeed();
   const faces = deal(B0, seed);
-  if (S.current && S.current.history.length) { S.stats.streak = 0; S.stats.time += S.current.elapsed; }
+  if (S.current && (S.current.history.length || S.current.retried)) { S.stats.streak = 0; S.stats.time += S.current.elapsed; }
   G = S.current = { layout: id, faces, history: [], elapsed: 0, hints: 0, shuffles: 0, counted: false };
   persist(); openGame(true);
 }
@@ -109,6 +109,7 @@ function openGame(fresh) {
   show('game');
   drawFaces(); layout(); refresh();
   if (fresh) tileEl.forEach((el, i) => { el.style.animationDelay = (B.tiles[i].z * 0.12 + Math.random() * 0.25).toFixed(2) + 's'; el.classList.add('drop'); });
+  checkStuck();
 }
 function drawFaces() {
   tileEl.forEach((el, i) => {
@@ -169,12 +170,19 @@ function removePair(a, b) {
   setTimeout(() => { [a, b].forEach(i => tileEl[i].classList.remove('pop-out')); drawFaces(); }, 260);
   persist(); refresh();
   if (G.faces.every(f => f < 0)) return setTimeout(win, 450);
-  if (!freePairs(B, G.faces).length) setTimeout(stuck, 500);
+  checkStuck();
+}
+let stuckTimer;
+function checkStuck() {
+  clearTimeout(stuckTimer);
+  stuckTimer = setTimeout(() => {
+    if (G && activeScreen() === 'screen-game' && G.faces.some(f => f >= 0) && !freePairs(B, G.faces).length) stuck();
+  }, 500);
 }
 function undo() {
   const h = G.history.pop(); if (!h) return;
   if (h.length === 4) { G.faces[h[0]] = h[2]; G.faces[h[1]] = h[3]; } else G.faces = h[0].slice();
-  sel = -1; sfx.tap(); persist(); drawFaces(); refresh();
+  sel = -1; sfx.tap(); persist(); drawFaces(); refresh(); checkStuck();
 }
 function doShuffle(free) {
   const out = reshuffle(B, G.faces, newSeed());
@@ -190,13 +198,27 @@ function stuck() {
   if (!G || modalOpen()) return;
   const canShuffle = !!reshuffle(B, G.faces, newSeed());
   sfx.lose();
-  modal(`<div class="m-icon">🀄</div><h2>No matches left</h2>
-    <p class="muted">${canShuffle ? 'Every free tile is unique. A free reshuffle mixes the tiles still on the board so you can carry on.' : 'The tiles left are stacked so they can\'t all be cleared. Undo a few moves and try another line.'}</p>
-    <div class="m-btns">${canShuffle ? '<button class="btn primary" data-act="shuffle">Reshuffle (free)</button>' : ''}<button class="btn ${canShuffle ? '' : 'primary'}" data-act="undo">Undo last match</button><button class="btn" data-act="new">New board</button></div>`, {
+  const btns = [['retry', 'Retry this board']];
+  if (canShuffle) btns.push(['shuffle', 'Reshuffle (free)']);
+  if (G.history.length) btns.push(['undo', 'Undo last match']);
+  btns.push(['new', 'New board']);
+  stuckModal(canShuffle ? 'No free tiles match. Start this board again, or mix up the tiles that are left and carry on.' : 'No free tiles match, and the ones left are stacked so they can\'t be reshuffled.', btns, {
+    retry: () => { closeModal(); retry(); },
     shuffle: () => { closeModal(); doShuffle(true); },
     undo: () => { closeModal(); undo(); },
     new: () => { closeModal(); startBoard(G.layout); },
-  }, false);
+  });
+}
+// The same tiles from the top: wind the whole history back. The streak survives, but dropping the retry for a new board ends it.
+function retry() {
+  const faces = G.history.reduceRight((f, h) => {
+    if (h.length !== 4) return h[0].slice();
+    f[h[0]] = h[2]; f[h[1]] = h[3];
+    return f;
+  }, G.faces.slice());
+  S.stats.time += G.elapsed;
+  G = S.current = { layout: G.layout, faces, history: [], elapsed: 0, hints: 0, shuffles: 0, counted: G.counted, retried: true };
+  persist(); openGame(true);
 }
 function hint() {
   const pairs = freePairs(B, G.faces);
@@ -230,7 +252,7 @@ function rulesModal() {
   modal(`<h2>How to play</h2><div class="rules">
     <p>Clear the board by removing <b>matching pairs</b> of tiles. Any flower (花) matches any flower, and any season (季) any season.</p>
     <p>A tile can only be picked when it's <b>free</b>: nothing sits on top of it and its left or right side is open.</p>
-    <p>Every board can be cleared. If you run out of matches, a free reshuffle gets you going again, and undo goes as far back as you like.</p>
+    <p>Every board can be cleared. If you run out of matches, retry the board or take a free reshuffle, and undo goes as far back as you like.</p>
     <p>Finish without hints or shuffles for three stars and full gold.</p></div>
     <div class="m-btns"><button class="btn primary" data-act="close">Got it</button></div>`);
 }
@@ -276,7 +298,7 @@ document.addEventListener('click', e => {
   }
 });
 setInterval(() => {
-  if (!G || !G.counted || modalOpen() || activeScreen() !== 'screen-game' || document.visibilityState !== 'visible') return;
+  if (!G || !G.history.length || modalOpen() || activeScreen() !== 'screen-game' || document.visibilityState !== 'visible') return;
   G.elapsed++;
   $('#mj-time').textContent = '⏱ ' + fmtTime(G.elapsed);
   if (G.elapsed % 5 === 0) persist();

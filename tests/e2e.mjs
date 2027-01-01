@@ -6,6 +6,7 @@
 // SCREENS list below.
 import { runPhoneCheck } from '../../e2e-kit/run.mjs';
 import { fileURLToPath } from 'node:url';
+import '../solitaire-core.js';
 
 const appDir = fileURLToPath(new URL('..', import.meta.url));
 const go = (name) => (page) => page.locator(`[data-go="${name}"]:visible`).first().click();
@@ -54,6 +55,28 @@ const solitaireWon = async (page) => {
   await page.click('[data-tool=auto]');
   await page.locator('#modal:visible').waitFor();
 };
+// A deal where sending one ace home leaves nothing else to do, found by trying shuffles.
+// Draw 3, because turning one card at a time reaches the whole deck and a fresh deal is never that stuck.
+function oneMoveDeal() {
+  const { deal, stuck } = globalThis.Solitaire;
+  for (;;) {
+    const deck = Array.from({ length: 52 }, (_, i) => i);
+    for (let i = 51; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    for (let t = 0; t < 7; t++) {
+      const g = deal(deck, 3), ace = g.tab[t].at(-1);
+      if (ace % 13) continue;
+      g.tab[t].pop(); g.found[ace / 13].push(ace); g.hid[t] = Math.max(0, t - 1);
+      if (stuck(g)) return { game: deal(deck, 3), ace };
+    }
+  }
+}
+const solitaireStuck = async (page) => {
+  const { game, ace } = oneMoveDeal();
+  await withSave(page, '/solitaire.html', SOLITAIRE, () => ({ draw: 3, stats: { played: 1, streak: 3 }, current: game }));
+  await page.locator(`.pc[data-id="${ace}"]`).click();
+  await page.locator('#modal:visible').waitFor();
+  return { game, ace };
+};
 const solitairePlaying = (page) => withSave(page, '/solitaire.html', SOLITAIRE, () => ({ stats: { played: 1 } }));
 
 const mahjongMenu = (page) => withSave(page, '/mahjong.html', MAHJONG, () => ({ stats: { played: 1 } }));
@@ -62,19 +85,36 @@ const mahjongPlaying = async (page) => {
   await page.locator('[data-layout]').first().click();
   await page.waitForTimeout(1500); // tiles drop in
 };
-// Two tiles left: a pair to win with, or two that don't match
-const lastTiles = (pair) => async (page) => {
+// Two tiles left: a pair to win with
+const lastPair = async (page) => {
   await mahjongPlaying(page);
   let last;
   await withSave(page, '/mahjong.html', MAHJONG, (s) => {
     last = s.current.faces.length - 1;
-    s.current.faces = s.current.faces.map((_, i) => (i === 0 ? 1 : i === last ? (pair ? 1 : 2) : -1));
+    s.current.faces = s.current.faces.map((_, i) => (i === 0 || i === last ? 1 : -1));
     return s;
   });
   await go('resume')(page);
-  if (pair) for (const i of [0, last]) await page.click(`#board .mt[data-i="${i}"]`);
-  else await page.click('[data-tool=hint]');
+  for (const i of [0, last]) await page.click(`#board .mt[data-i="${i}"]`);
   await page.locator('#modal:visible').waitFor();
+};
+
+// Every match made except two tiles that don't go together, with the moves that led there
+const mahjongStuck = async (page) => {
+  await mahjongPlaying(page);
+  let dealt;
+  await withSave(page, '/mahjong.html', MAHJONG, (s) => {
+    dealt = s.current.faces.slice();
+    const keep = [0, dealt.findIndex((f) => f !== dealt[0] && f < 34)], gone = dealt.map((_, i) => i).filter((i) => !keep.includes(i));
+    for (let k = 0; k < gone.length; k += 2) s.current.history.push([gone[k], gone[k + 1], dealt[gone[k]], dealt[gone[k + 1]]]);
+    s.current.faces = dealt.map((f, i) => (keep.includes(i) ? f : -1));
+    Object.assign(s.current, { counted: true, elapsed: 90, hints: 2 });
+    s.stats.streak = 3;
+    return s;
+  });
+  await go('resume')(page);
+  await page.locator('#modal:visible').waitFor();
+  return dealt;
 };
 
 const SCREENS = {
@@ -94,6 +134,7 @@ const SCREENS = {
     { name: 'playing', open: solitairePlaying, wait: 1500 },
     popup('new deal', async (page) => { await solitairePlaying(page); await page.click('[data-tool=new]'); }),
     popup('how to play', async (page) => { await solitairePlaying(page); await page.click('[data-tool=new]'); await page.click('[data-act=rules]'); }),
+    popup('no more moves', solitaireStuck),
     popup('won', solitaireWon),
   ],
   'tatami-mahjong': [
@@ -101,8 +142,8 @@ const SCREENS = {
     { name: 'playing', open: mahjongPlaying },
     popup('how to play', async (page) => { await mahjongMenu(page); await go('rules')(page); }),
     popup('records', async (page) => { await mahjongMenu(page); await go('stats')(page); }),
-    popup('no moves left', lastTiles(false)),
-    popup('won', lastTiles(true)),
+    popup('no more moves', mahjongStuck),
+    popup('won', lastPair),
   ],
 };
 
@@ -114,6 +155,37 @@ async function sudokuBackToHub(page, { check }) {
   await page.goto(new URL('/sudoku.html', page.url()).href, { waitUntil: 'load' });
 }
 
+const saved = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+const popupOpen = (page) => page.locator('#modal:visible').count();
+
+// Out of moves: the pop-up comes by itself, survives a reload, and its buttons do what they say
+async function solitaireRetry(page, { check }) {
+  const { game, ace } = await solitaireStuck(page);
+  check('solitaire: pop-up says no more moves', (await page.locator('#modal h2').textContent()) === 'No more moves');
+  await page.click('[data-act=undo]');
+  await page.waitForTimeout(900);
+  check('solitaire: undo goes back to a board with a move', !(await popupOpen(page)));
+  await page.locator(`.pc[data-id="${ace}"]`).click();
+  await page.locator('#modal:visible').waitFor();
+  await page.reload({ waitUntil: 'load' });
+  await page.locator('#modal:visible').waitFor({ timeout: 4000 }).catch(() => {});
+  check('solitaire: pop-up is back after reopening a stuck game', !!(await popupOpen(page)));
+  await page.click('[data-act=retry]');
+  await page.waitForTimeout(1500);
+  const s = await saved(page, SOLITAIRE), c = s.current;
+  check('solitaire: retry lays out the same deal from the start', JSON.stringify([c.tab, c.stock, c.hid, c.moves, c.elapsed]) === JSON.stringify([game.tab, game.stock, game.hid, 0, 0]));
+  check('solitaire: retry keeps the win streak', s.stats.streak === 3, `${s.stats.streak}`);
+}
+async function mahjongRetry(page, { check }) {
+  const dealt = await mahjongStuck(page);
+  await page.click('[data-act=retry]');
+  await page.waitForTimeout(1500);
+  const s = await saved(page, MAHJONG), c = s.current;
+  check('mahjong: retry puts back the same tiles', JSON.stringify(c.faces) === JSON.stringify(dealt));
+  check('mahjong: retry resets time and hints, keeps the streak', !c.elapsed && !c.hints && !c.history.length && s.stats.streak === 3, JSON.stringify([c.elapsed, c.hints, s.stats.streak]));
+  check('mahjong: pop-up is gone after retry', !(await popupOpen(page)));
+}
+
 // In a Safari tab dvh keeps things clear of the toolbar; the kit checks the home-screen side.
 async function tabUnit(page, { check }) {
   const unit = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--screen-h').trim());
@@ -122,7 +194,7 @@ async function tabUnit(page, { check }) {
 
 let failed = 0;
 const only = process.argv[2];
-const pages = [['tatami-games', '/'], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html'], ['tatami-mahjong', '/mahjong.html']];
+const pages = [['tatami-games', '/'], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry]];
 if (only && !pages.some(([name]) => name === only)) throw new Error(`unknown page ${only}`);
 for (const [i, [name, path, back]] of pages.entries()) {
   if (only && name !== only) continue;

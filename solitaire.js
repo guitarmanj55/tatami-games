@@ -1,6 +1,7 @@
 'use strict';
 (() => {
-const { $, SOL_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, confetti, shuffle } = Common;
+const { $, SOL_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti, shuffle } = Common;
+const { deal, stuck } = Solitaire;
 
 /* ---------- Cards ---------- */
 // A card is 0..51: suit = c / 13 (spades, hearts, diamonds, clubs), rank = c % 13 + 1.
@@ -22,10 +23,8 @@ const S = load();
 const persist = () => writeJSON(SOL_KEY, S);
 
 function newDeal(draw) {
-  const deck = shuffle(Array.from({ length: 52 }, (_, i) => i));
-  const tab = [], hid = [];
-  for (let c = 0; c < 7; c++) { tab.push(deck.splice(0, c + 1)); hid.push(c); }
-  return { draw, stock: deck, waste: [], found: [[], [], [], []], tab, hid, moves: 0, elapsed: 0, counted: false };
+  // a few shuffles have no first move at all; skip those
+  for (;;) { const g = deal(shuffle(Array.from({ length: 52 }, (_, i) => i)), draw); if (!stuck(g)) return g; }
 }
 let G = null, history = [], busy = false;
 
@@ -164,7 +163,29 @@ function drawStock() {
 function afterMove() {
   persist(); layout();
   if (G.found.every(f => f.length === 13)) return setTimeout(win, 350);
-  if (canAutoFinish()) setTimeout(autoFinish, 450);
+  if (canAutoFinish()) return setTimeout(autoFinish, 450);
+  checkStuck();
+}
+// Let the card land first, and wait for a drag or an open pop-up to finish
+let stuckTimer;
+function checkStuck() {
+  clearTimeout(stuckTimer);
+  stuckTimer = setTimeout(() => {
+    if (!G || !S.current || busy) return;
+    if (drag || modalOpen()) return checkStuck();
+    if (stuck(G)) showStuck();
+  }, 500);
+}
+function showStuck() {
+  sfx.lose();
+  const btns = [['new', 'New deal']];
+  if (history.length) btns.unshift(['undo', 'Undo last move']);
+  if (G.deck) btns.unshift(['retry', 'Retry this deal']); // games saved before v12 don't know their deal
+  stuckModal('Nothing left on the board or in the deck can get you further.', btns, {
+    retry: () => { closeModal(); retry(); },
+    undo: () => { closeModal(); undo(); },
+    new: () => { closeModal(); start(G.draw); },
+  });
 }
 const canAutoFinish = () => !!G && !busy && !G.stock.length && !G.waste.length && G.hid.every(h => h === 0) && G.tab.some(c => c.length);
 
@@ -200,6 +221,7 @@ function autoFinish() {
 }
 
 function hint() {
+  if (stuck(G)) return showStuck();
   const tops = [...G.tab.map((col, t) => col.length ? { pile: 'tab', col: t, idx: col.length - 1 } : null), G.waste.length ? { pile: 'waste', idx: G.waste.length - 1 } : null].filter(Boolean);
   const show = (ids, target) => {
     ids.forEach(c => cardEl[c].classList.add('hint'));
@@ -221,13 +243,14 @@ function hint() {
     if (to !== undefined) return show(ids, topEl(to));
   }
   if (G.stock.length || G.waste.length) return show([], G.stock.length ? cardEl[G.stock[G.stock.length - 1]] : slotEl.stock);
-  toast('No moves left. Try a new deal');
+  toast('Try moving cards between columns');
 }
 
 function undo() {
   if (busy || !history.length) return;
-  G = JSON.parse(history.pop());
+  G = S.current = JSON.parse(history.pop());
   G.moves++; sfx.tap(); persist(); layout();
+  checkStuck();
 }
 
 /* ---------- Touch: tap to auto-move, or drag ---------- */
@@ -298,7 +321,15 @@ function start(draw) {
   // walking away from a deal you'd started counts as a loss for the streak
   if (G && G.counted && S.current) { S.stats.streak = 0; S.stats.time += G.elapsed; }
   S.draw = draw;
-  G = S.current = newDeal(draw); history = [];
+  layOut(newDeal(draw));
+}
+// The same cards from the top. The streak survives, but dropping the retry for a new deal still ends it.
+function retry() {
+  S.stats.time += G.elapsed;
+  layOut({ ...deal(G.deck, G.draw), counted: G.counted });
+}
+function layOut(g) {
+  G = S.current = g; history = [];
   persist();
   pileOf.fill(undefined);
   // gather everything on the stock, then deal out with a stagger
@@ -357,6 +388,7 @@ if (valid(S.current)) {
   cardEl.forEach(el => el.classList.add('instant'));
   layout();
   requestAnimationFrame(() => cardEl.forEach(el => el.classList.remove('instant')));
+  checkStuck();
 } else {
   S.current = null;
   start(S.draw || 1);

@@ -153,6 +153,12 @@ function winModal({ icon, title, sub, stars, stats, gold, xp, levelUp, extra = '
     <div class="m-btns">${btns}</div>`, handlers, false);
 }
 
+// Shown by Solitaire and Mahjong when the board can't go any further. Each button is [action, label]; the first is the main one.
+function stuckModal(text, btns, handlers) {
+  modal(`<div class="m-icon stuck-mark">詰</div><h2>No more moves</h2><p class="muted">${text}</p>
+    <div class="m-btns">${btns.map(([act, label], i) => `<button class="btn ${i ? '' : 'primary'}" data-act="${act}">${label}</button>`).join('')}</div>`, handlers, false);
+}
+
 /* ---------- Confetti ---------- */
 function confetti() {
   const cv = $('#confetti'), ctx = cv.getContext('2d'), dpr = window.devicePixelRatio || 1;
@@ -187,6 +193,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) naviga
 
 return {
   $, PROFILE_KEY, SOL_KEY, MJ_KEY, readJSON, writeJSON, profile, award, levelInfo, titleFor, applyTheme, soundOn, setSound,
-  sfx, ICON, fmtTime, show, activeScreen, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, confetti, shuffle,
+  sfx, ICON, fmtTime, show, activeScreen, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti, shuffle,
 };
 })();
