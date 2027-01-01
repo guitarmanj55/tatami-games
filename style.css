@@ -68,6 +68,8 @@
 /* Full-screen height. iOS home-screen apps report 100dvh one status bar short, which leaves a dead strip at the
    bottom; 100lvh is the whole screen there. In a browser tab, dvh keeps things clear of the toolbar. */
 :root { --screen-h: 100dvh; }
+/* iOS 26 blurs the top 104px of a dark home-screen app held upright, so start below it. The extra is 0 wherever iOS reports no clock area */
+:root { --safe-t: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px), 32px)); }
 @media (display-mode: standalone), (display-mode: fullscreen) { :root { --screen-h: 100lvh; } }
 html, body { min-height: 100%; }
 body { min-height: var(--screen-h); }
@@ -104,7 +106,7 @@ svg.coin { width: 18px; height: 18px; fill: var(--gold); stroke: color-mix(in sr
 
 #app {
   max-width: 520px; margin: 0 auto; min-height: var(--screen-h);
-  padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 16px);
+  padding: calc(var(--safe-t) + 10px) 14px calc(env(safe-area-inset-bottom) + 16px);
 }
 .screen { display: none; }
 .screen.active { display: flex; flex-direction: column; gap: 12px; animation: fadeIn .25s ease; }
@@ -267,7 +269,7 @@ h1, h2, h3 { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; l
 .locked-note div { font-size: 46px; margin-bottom: 8px; }
 
 /* ---------- Game ---------- */
-#screen-game { --bs: max(270px, min(calc(100vw - 28px), 492px, calc(var(--screen-h) - 350px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))); align-items: center; gap: 10px; position: relative; }
+#screen-game { --bs: max(270px, min(calc(100vw - 28px), 492px, calc(var(--screen-h) - 350px - var(--safe-t) - env(safe-area-inset-bottom)))); align-items: center; gap: 10px; position: relative; }
 #screen-game .topbar { width: 100%; }
 .g-stats { width: var(--bs); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 15px; min-height: 24px; }
 .g-stats .heart { color: var(--error); font-size: 20px; margin-right: 2px; transition: all .3s; }
