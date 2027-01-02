@@ -1,0 +1,197 @@
+// The campaign's screens and flows on the phone, for Mahjong and Solitaire alike. Used by e2e.mjs.
+import '../mahjong-layouts.js';
+import '../mahjong-core.js';
+import '../solitaire-core.js';
+import '../campaign-core.js';
+import '../campaign-stages.js';
+
+const C = globalThis.Campaign, MJ = globalThis.Mahjong, SOL = globalThis.Solitaire;
+const PROFILE = 'tatami.sudoku.v1';
+const sleep = (page, ms) => page.waitForTimeout(ms);
+const read = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const spec = (game, r, s, v = 0) => C.spec(globalThis.CampaignStages, game, r, s, v);
+/** The first `n` stages won, with a mix of stars */
+export const won = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [C.stageId(Math.floor(i / 10), i % 10), { stars: 3 - (i % 3), best: 95 + i, clears: 1 }]));
+
+const mahjong = {
+  game: 'mahjong', path: '/mahjong.html', key: 'tatami.mahjong.v1', stats: { played: 4, won: 2, streak: 2, bestStreak: 2 },
+  stage(r, s) {
+    const sp = spec('mahjong', r, s);
+    return { r, s, v: sp.v, layout: sp.layout, faces: MJ.deal(MJ.build(MJ.layoutById(sp.layout)), sp.seed), history: [], elapsed: 42, hints: 0, shuffles: 0, undos: 0 };
+  },
+  free: () => ({ layout: 'garden', faces: MJ.deal(MJ.build(MJ.layoutById('garden')), 5), history: [], elapsed: 75, hints: 1, shuffles: 0, counted: true }),
+  // pairs to take, in order, to clear a stage
+  order: (g) => MJ.dealWithOrder(MJ.build(MJ.layoutById(g.layout)), spec('mahjong', g.r, g.s).seed).order,
+  // every match made but the last `left`
+  nearly(r, s, left = 1) {
+    const g = this.stage(r, s), take = this.order(g);
+    for (const [a, b] of take.slice(0, take.length - left)) { g.history.push([a, b, g.faces[a], g.faces[b]]); g.faces[a] = g.faces[b] = -1; }
+    return g;
+  },
+  finished(r, s) { return this.nearly(r, s, 0); },
+  async finish(page) { // plays the last pair
+    for (const t of await page.locator('#board .mt:not(.gone)').all()) await t.click();
+  },
+  async move(page, g) { for (const i of this.order(g)[0]) await page.click(`#board .mt[data-i="${i}"]`); },
+  stuck(r, s) {
+    const g = this.stage(r, s), keep = [0, g.faces.findIndex((f) => !MJ.matches(f, g.faces[0]))], gone = g.faces.map((_, i) => i).filter((i) => !keep.includes(i));
+    for (let k = 0; k < gone.length; k += 2) g.history.push([gone[k], gone[k + 1], g.faces[gone[k]], g.faces[gone[k + 1]]]);
+    g.faces = g.faces.map((f, i) => (keep.includes(i) ? f : -1));
+    return g;
+  },
+  broken: (g) => ({ ...g, faces: g.faces.slice(1) }),
+  position: (g) => [g.faces, g.history, g.hints, g.shuffles],
+};
+const solitaire = {
+  game: 'solitaire', path: '/solitaire.html', key: 'tatami.solitaire.v1', stats: { played: 4, won: 2, streak: 2, bestStreak: 2 },
+  stage(r, s) {
+    const sp = spec('solitaire', r, s);
+    return { ...SOL.deal(SOL.seededDeck(sp.seed), sp.draw), r, s, v: sp.v, elapsed: 42, hints: 0, undos: 0, undo: [], ...(sp.moveLimit ? { moveLimit: sp.moveLimit } : {}), ...(sp.rules.includes('trips3') ? { maxTrips: 3 } : {}) };
+  },
+  free: () => ({ ...SOL.deal(SOL.seededDeck(99), 1), moves: 0, elapsed: 75, counted: true }),
+  // all home but the four kings and one queen, which has to be played by hand
+  nearly(r, s) {
+    const g = this.stage(r, s), home = (n) => Array.from({ length: 4 }, (_, q) => Array.from({ length: n }, (_, k) => q * 13 + k));
+    return { ...g, stock: [], waste: [11], found: home(12).map((f, q) => (q ? f : f.slice(0, 11))), tab: [[12], [25], [38], [51], [], [], []], hid: Array(7).fill(0), moves: 99 };
+  },
+  finished(r, s) {
+    return { ...this.nearly(r, s), waste: [], found: Array.from({ length: 4 }, (_, q) => Array.from({ length: 13 }, (_, k) => q * 13 + k)), tab: Array(7).fill([]) };
+  },
+  async finish(page) { await page.click('.pc[data-id="11"]'); },
+  async move(page) { await page.click('[data-slot="stock"]', { force: true }); },
+  // nothing fits anywhere, and no deck is left
+  stuck(r, s) {
+    const g = this.stage(r, s), c = (name) => 'shdc'.indexOf(name.at(-1)) * 13 + ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'].indexOf(name.slice(0, -1));
+    const top = ['9s', '9c', '7s', '7c', '5c', '3c', 'Js'].map(c), under = ['2s', '3s', '4s', '5s', '6s', '8s', '10s'].map(c);
+    const rest = Array.from({ length: 52 }, (_, i) => i).filter((x) => !top.includes(x) && !under.includes(x));
+    const tab = top.map((t, i) => [...(i === 6 ? rest : []), under[i], t]);
+    return { ...g, stock: [], waste: [], found: [[], [], [], []], tab, hid: tab.map((t) => t.length - 1), moves: 60 };
+  },
+  broken: (g) => ({ ...g, tab: g.tab.slice(1) }),
+  position: (g) => [g.tab, g.stock, g.waste, g.found, g.hid, g.moves],
+};
+export const GAMES = { mahjong, solitaire };
+
+/** Opens a game on a made-up save. `profile` is the shared wallet. */
+async function open(page, K, save, profile = { xp: 0, gold: 100 }) {
+  await page.goto(new URL('/', page.url()).href, { waitUntil: 'load' });
+  await page.evaluate(([k, v, p, pv]) => { localStorage.clear(); localStorage.setItem(k, JSON.stringify(v)); localStorage.setItem(p, JSON.stringify(pv)); }, [K.key, { stats: K.stats, ...save }, PROFILE, profile]);
+  await page.goto(new URL(K.path, page.url()).href, { waitUntil: 'load' });
+}
+const campaign = (page) => page.click('[data-go=campaign]');
+const modal = (page) => page.locator('#modal:visible').waitFor({ timeout: 5000 });
+const playing = async (page, K, g, save = {}) => { await open(page, K, { campaign: won(g.r * 10 + g.s), stage: g, ...save }); await campaign(page); await sleep(page, 700); };
+const back = (page) => page.locator('.screen.active .icon-btn').click();
+
+/** Every campaign screen a game has: the menus and maps, then the stages themselves */
+export function campaignScreens(K, part) {
+  const map = (n) => async (page) => { await open(page, K, { campaign: won(n) }, { xp: 987654, gold: 99999 }); await campaign(page); };
+  const pop = (name, go) => ({ name, open: go, overlay: '#modal' });
+  if (part === 'map') return [
+    { name: 'menu with both games under way', locked: true, open: (page) => open(page, K, { campaign: won(28), stage: K.stage(2, 8), current: { ...K.free(), elapsed: 35999, moves: 1288 } }, { xp: 987654, gold: 99999 }) },
+    { name: 'map new', locked: true, open: map(0) },
+    { name: 'map part done', locked: true, open: map(25) },
+    { name: 'map boss next', locked: true, open: map(39) },
+    { name: 'map locked realm', locked: true, open: async (page) => { await map(4)(page); await page.click('[data-realm="1"]'); } },
+    { name: 'map complete', locked: true, open: map(50) },
+    pop('stage', async (page) => { await map(4)(page); await page.click('[data-stage="3"]'); }),
+    pop('boss', async (page) => { await map(49)(page); await page.click('[data-stage="9"]'); }),
+    pop('free play', async (page) => { await open(page, K, {}); await page.click('[data-go=free]'); }),
+    pop('campaign records', async (page) => { await open(page, K, { campaign: won(25) }); await page.click('[data-go=stats]'); }),
+  ];
+  return [
+    ...[0, 1, 2, 3, 4].map((r) => ({ name: `boss ${r + 1} playing`, locked: true, open: (page) => playing(page, K, K.stage(r, 9)) })),
+    pop('boss stuck', async (page) => { await playing(page, K, K.stuck(4, 9)); await modal(page); }),
+    pop('stage won', async (page) => { await playing(page, K, K.nearly(0, 0)); await K.finish(page); await modal(page); }),
+    pop('last boss won', async (page) => { await playing(page, K, K.nearly(4, 9)); await K.finish(page); await modal(page); }),
+  ];
+}
+
+/** What a campaign must get right in either game */
+export async function campaignFlow(page, { check }, K) {
+  const ok = (name, pass, detail) => check(`${K.game}: ${name}`, pass, detail);
+
+  // free game and stage, side by side
+  const free = K.free(), stage = K.stage(0, 1);
+  await open(page, K, { campaign: won(1), current: free, stage });
+  await campaign(page); await sleep(page, 900);
+  await K.move(page, stage); await sleep(page, 400);
+  await back(page); await back(page);
+  const s1 = await read(page, K.key);
+  ok('a stage leaves the free game and its records alone', same(K.position(s1.current), K.position(free)) && same([s1.stats.played, s1.stats.streak, s1.stats.won], [4, 2, 2]), JSON.stringify(s1.stats));
+  ok('a move in a stage is saved', !same(K.position(s1.stage), K.position(stage)));
+  await page.click('[data-go=resume]'); await sleep(page, 500); await back(page);
+  await campaign(page); await sleep(page, 500); await back(page);
+  const s2 = await read(page, K.key);
+  ok('switching back and forth changes neither game', same([K.position(s2.current), K.position(s2.stage)], [K.position(s1.current), K.position(s1.stage)]));
+
+  // starting another stage asks first
+  await page.click('[data-stage="0"]'); await page.click('[data-act=go]');
+  ok('starting another stage asks before dropping this one', (await page.locator('#modal h2').textContent()) === 'Leave stage 2?');
+  await page.click('[data-act=close]');
+
+  // winning
+  await playing(page, K, K.nearly(0, 0));
+  await K.finish(page); await modal(page);
+  const gold = async () => (await read(page, PROFILE)).gold, per = C.REALMS[K.game][0].perStar;
+  ok('winning a stage pays its stars', (await gold()) === 100 + per * 3, `${await gold()}`);
+  await page.click('[data-act=map]');
+  ok('the won piece turns over', (await page.locator('.cstage.turned.done').count()) === 1);
+  ok('the next stage is open', await page.locator('[data-stage="1"]').evaluate((e) => e.classList.contains('next')));
+  await page.reload({ waitUntil: 'load' });
+  const s3 = await read(page, K.key);
+  ok('a win pays once and ends the stage', (await gold()) === 100 + per * 3 && s3.stage === null && s3.campaign['0-0'].clears === 1);
+
+  // closed between the last move and the pop-up
+  await playing(page, K, K.finished(0, 0));
+  await modal(page);
+  ok('a win interrupted by closing still counts', (await read(page, K.key)).campaign['0-0']?.stars >= 1 && (await gold()) > 100);
+
+  // a damaged stage
+  await open(page, K, { campaign: won(12), current: free, stage: K.broken(K.stage(1, 2)) });
+  await campaign(page);
+  ok('a broken stage is dropped on its own', (await page.locator('#screen-map.active').count()) === 1 && (await page.locator('.crealm b').textContent()) === C.REALMS[K.game][1].name);
+  await back(page);
+  ok('the free game survives a broken stage', (await page.locator('[data-go=resume]').count()) === 1);
+
+  // finishing the lot
+  await playing(page, K, K.nearly(4, 9)); await K.finish(page); await modal(page);
+  ok('beating the last boss finishes the campaign', (await page.locator('#modal').textContent()).includes('You have finished the campaign'));
+  await page.click('[data-act=map]'); await back(page);
+  ok('the menu says every realm is cleared', (await page.locator('[data-go=campaign]').textContent()).includes('Every realm cleared'));
+
+  // retry from stuck
+  await playing(page, K, K.stuck(0, 3)); await modal(page);
+  await page.click('[data-act=retry]'); await sleep(page, 900);
+  const s4 = (await read(page, K.key)).stage;
+  ok('retry keeps the stage and resets its counts', s4.r === 0 && s4.s === 3 && !s4.hints && !s4.undos && !s4.elapsed);
+}
+
+/** Mahjong's own boss rules */
+export async function mahjongBosses(page, { check }) {
+  const K = mahjong, tool = (t) => page.locator(`[data-tool=${t}]`), undo = tool('undo');
+  await playing(page, K, K.stage(0, 9));
+  check('mahjong: the first boss puts hints away', await tool('hint').isDisabled());
+  await playing(page, K, K.stage(1, 9));
+  check('mahjong: the second boss allows no reshuffles', await tool('shuffle').isDisabled());
+  await playing(page, K, K.stuck(1, 9)); await modal(page);
+  check('mahjong: its stuck pop-up offers no reshuffle', !(await page.locator('[data-act=shuffle]').count()) && (await page.locator('[data-act=undo]').count()) === 1);
+
+  await playing(page, K, K.nearly(3, 9, 8));
+  check('mahjong: three undos to start with', (await undo.textContent()).trim() === 'Undo 3');
+  await undo.click(); await undo.click();
+  await page.reload({ waitUntil: 'load' }); await campaign(page); await sleep(page, 400);
+  check('mahjong: used undos stay used after closing', (await undo.textContent()).trim() === 'Undo 1');
+  await undo.click();
+  check('mahjong: three undos is three', await undo.isDisabled());
+
+  await playing(page, K, K.stage(2, 9));
+  const leaks = () => page.locator('#board .mt.blocked').evaluateAll((list) => list.filter((e) => e.firstChild.innerHTML || e.getAttribute('aria-label') !== 'Face-down tile' || (e.dataset.f ?? 'back') !== 'back').length);
+  const hidden = await page.locator('#board .mt.back').count();
+  check('mahjong: blocked tiles are face down and give nothing away', hidden > 10 && (await leaks()) === 0, `${hidden} face down`);
+  await K.move(page, K.stage(2, 9)); await sleep(page, 500);
+  check('mahjong: freed tiles turn over, the rest stay hidden', (await leaks()) === 0 && !(await page.locator('#board .mt.back:not(.blocked):not(.gone)').count()));
+  await undo.click(); await sleep(page, 300);
+  check('mahjong: undo turns tiles back down', (await page.locator('#board .mt.back:not(.gone)').count()) === hidden && (await leaks()) === 0);
+}

@@ -1,12 +1,13 @@
 // Phone + offline check on an iPhone 16 Pro viewport, for the hub and each game page.
 // Run: node tests/e2e.mjs. The runner lives in the shared ../e2e-kit (Playwright + installed Edge).
 // Port = dev port + 1000, so it never collides with a running dev server.
-// One page only: node tests/e2e.mjs tatami-sudoku (each has its own port, 9766-9769, so all four can run at once).
+// One page only: node tests/e2e.mjs tatami-sudoku (each has its own port, 9766 and up, so they can run side by side).
 // The kit turns on the safe areas and copies iOS's short 100dvh. Every screen and pop-up a page has belongs in its
 // SCREENS list below.
 import { runPhoneCheck } from '../../e2e-kit/run.mjs';
 import { fileURLToPath } from 'node:url';
 import '../solitaire-core.js';
+import { campaignFlow, campaignScreens, GAMES, mahjongBosses } from './campaign-e2e.mjs';
 
 const appDir = fileURLToPath(new URL('..', import.meta.url));
 const go = (name) => (page) => page.locator(`[data-go="${name}"]:visible`).first().click();
@@ -90,6 +91,7 @@ const solitairePlaying = (page) => withSave(page, '/solitaire.html', SOLITAIRE, 
 const mahjongMenu = (page) => withSave(page, '/mahjong.html', MAHJONG, () => ({ stats: { played: 1 } }));
 const mahjongPlaying = async (page) => {
   await mahjongMenu(page);
+  await go('free')(page);
   await page.locator('[data-layout]').first().click();
   await page.waitForTimeout(1500); // tiles drop in
 };
@@ -190,6 +192,8 @@ const SCREENS = {
     popup('no more moves', mahjongStuck),
     popup('won', lastPair),
   ],
+  'tatami-mahjong-map': campaignScreens(GAMES.mahjong, 'map'),
+  'tatami-mahjong-stages': campaignScreens(GAMES.mahjong, 'stages'),
 };
 
 // Sudoku's way back to the hub must work, not just sit clear of the Dynamic Island.
@@ -252,9 +256,12 @@ async function tabUnit(page, { check }) {
   check('browser tab uses dvh', unit === '100dvh', unit);
 }
 
+const mahjongCampaign = (page, ctx) => campaignFlow(page, ctx, GAMES.mahjong);
+
 let failed = 0;
 const only = process.argv[2];
-const pages = [['tatami-games', '/'], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry]];
+const pages = [['tatami-games', '/'], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry],
+  ['tatami-mahjong-map', '/mahjong.html', mahjongCampaign], ['tatami-mahjong-stages', '/mahjong.html', mahjongBosses]];
 if (only && !pages.some(([name]) => name === only)) throw new Error(`unknown page ${only}`);
 for (const [i, [name, path, back]] of pages.entries()) {
   if (only && name !== only) continue;

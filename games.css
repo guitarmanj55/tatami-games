@@ -136,8 +136,22 @@ html:has(.play-page) { overflow: hidden; }
 .mt.shuffled { animation: tileShuffle .5s ease; }
 @keyframes tileShuffle { 40% { transform: scaleX(.1); } }
 
-.mj-hero { display: grid; place-items: center; padding: 6px 0 4px; }
-.mj-hero-tiles { display: flex; gap: 14px; --tw: 52px; --th: 68px; --d: 6px; }
+.mt.back { cursor: default; }
+.mt.back .mt-face { background: color-mix(in srgb, var(--good) 34%, #10291d); border: 2px solid rgba(255,248,236,.55); }
+
+/* ---------- Start menus (both games) ---------- */
+.menu-hero { flex: 1 1 auto; min-height: 104px; display: grid; place-items: center; }
+.menu-cards { display: flex; gap: 14px; --cw: 74px; --ch: 104px; }
+.menu-cards .pc { position: relative; cursor: default; will-change: auto; }
+.menu-cards .pc:nth-child(1) { transform: rotate(-8deg) translateY(6px); }
+.menu-cards .pc:nth-child(3) { transform: rotate(8deg) translateY(6px); }
+#screen-menu .big small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#screen-menu .big > span:nth-child(2) { min-width: 0; }
+.diff-btn .fi { font-style: normal; font-size: 24px; width: 32px; text-align: center; }
+.diff-btn .chev.reward { display: flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 800; color: var(--gold); }
+.stat-grid.two { grid-template-columns: 1fr 1fr; }
+
+.mj-hero-tiles { display: flex; gap: 18px; --tw: 72px; --th: 94px; --d: 7px; }
 .mj-hero-tiles .mt { position: relative; cursor: default; }
 .mj-hero-tiles .mt:nth-child(1) { transform: rotate(-8deg) translateY(6px); }
 .mj-hero-tiles .mt:nth-child(3) { transform: rotate(8deg) translateY(6px); }

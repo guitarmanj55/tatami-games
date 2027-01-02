@@ -1,0 +1,67 @@
+/* The campaign map and pop-ups (campaign.js). Stages are face-down tiles or cards that turn over when they're won. */
+.play-page #screen-map.active { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 6px 4px; margin: 0 -2px; gap: 10px; }
+.cseal {
+  flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 11px; line-height: 1;
+  background: color-mix(in srgb, var(--accent2) 24%, var(--panel)); color: var(--text); border: 1px solid color-mix(in srgb, var(--accent2) 55%, var(--line));
+  font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; font-weight: 800; font-size: 26px;
+}
+.cseal.boss { background: #b8261a; color: #fff4e6; border: 3px double #fff4e6; }
+.cseal.big { width: 72px; height: 72px; font-size: 40px; margin: 0 auto 10px; }
+.big.primary .bi.cseal { font-size: 26px; color: inherit; border: 0; }
+.cwho { flex: 1; min-width: 0; text-align: left; }
+.cwho b { display: block; font-size: 17px; font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; }
+.cwho small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--muted); }
+.cstars { font-size: 14px; letter-spacing: 1px; color: color-mix(in srgb, var(--muted) 45%, transparent); white-space: nowrap; line-height: 1; }
+.cstars b { color: var(--gold); font-weight: 400; }
+
+.ctabs { display: flex; gap: 8px; }
+.ctab {
+  flex: 1; height: 46px; display: grid; place-items: center; border-radius: 13px; background: var(--panel); border: 2px solid var(--line);
+  font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; font-weight: 800; font-size: 20px;
+}
+.ctab.on { border-color: var(--accent2); background: color-mix(in srgb, var(--accent2) 22%, var(--panel)); }
+.ctab.locked { color: var(--muted); }
+.crealm { display: flex; align-items: center; gap: 12px; padding: 11px 14px; }
+.ctotal { text-align: center; font-weight: 800; color: var(--gold); white-space: nowrap; }
+.ctotal small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+
+.cgrid { --pw: 84px; --ph: 108px; flex: 1 0 auto; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-evenly; align-content: space-evenly; row-gap: 6px; }
+.cstage { display: grid; justify-items: center; gap: 7px; padding: 2px 6px; }
+.cstage > .cstars { height: 14px; }
+.cstage:active .cpiece { transform: scale(.95); }
+.cpiece { position: relative; display: block; width: var(--pw); height: var(--ph); border-radius: 11px; transition: transform .12s; --tw: var(--pw); --th: var(--ph); --cw: var(--pw); --ch: var(--ph); }
+.cface, .cback { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+.cface > * { position: absolute; inset: 0; border-radius: inherit; }
+.cback {
+  display: grid; place-items: center; color: #fff8ec; border: 2px solid rgba(255,248,236,.75);
+  font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; font-weight: 800; font-size: 27px;
+  background: color-mix(in srgb, var(--accent) 62%, #2a0f0a); /* cards */
+}
+[data-game="mahjong"] .cback { background: color-mix(in srgb, var(--good) 34%, #10291d); } /* tiles */
+.cstage.next .cpiece { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--gold); }
+.cstage.locked .cpiece { opacity: .5; }
+
+.cboss { display: flex; align-items: center; gap: 13px; width: 100%; padding: 12px 14px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border: 2px solid color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.cboss.next { border-color: var(--gold); }
+.cboss.locked .cseal { opacity: .55; }
+.cboss > svg { color: var(--muted); }
+.cboss .chev { font-size: 26px; color: var(--muted); }
+.clocked { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; color: var(--muted); }
+.clocked svg { width: 44px; height: 44px; }
+.clocked b { color: var(--text); }
+
+.modal-card .crule { text-align: left; }
+.modal-card .crule p { margin: 2px 0 0; font-weight: 400; }
+.modal-card .crule p + b { display: block; margin-top: 10px; }
+.cbest { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
+.cbest .cstars { font-size: 20px; }
+
+/* A stage just won: the back turns away to show its face */
+@media (prefers-reduced-motion: no-preference) {
+  .turned .cpiece { animation: pieceTurn .6s .35s ease-in-out both; }
+  .turned .cback { animation: backGone .01s .65s linear forwards; }
+}
+@media (prefers-reduced-motion: reduce) { .turned .cback { display: none; } }
+@keyframes pieceTurn { 0%, 100% { transform: none; } 50% { transform: scaleX(.04) translateY(-4px); } }
+@keyframes backGone { to { visibility: hidden; } }
+@media (max-height: 759px) and (orientation: portrait) { .cgrid { --pw: 70px; --ph: 90px; } }
