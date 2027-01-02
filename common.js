@@ -44,11 +44,14 @@ function applyTheme() {
   document.body.dataset.theme = t;
   $('meta[name="theme-color"]').setAttribute('content', THEME_META[t]);
 }
-const soundOn = () => { const s = profile().settings; return !s || s.sound !== false; };
-function setSound(on) {
+// Every setting is on until it is switched off
+const settingOn = k => { const s = profile().settings; return !s || s[k] !== false; };
+const soundOn = () => settingOn('sound');
+function setSetting(k, on) {
   const p = profile();
-  p.settings = { ...(p.settings || {}), sound: on };
-  writeJSON(PROFILE_KEY, p); soundCache = on;
+  p.settings = { ...(p.settings || {}), [k]: on };
+  writeJSON(PROFILE_KEY, p);
+  if (k === 'sound') soundCache = on;
 }
 let soundCache = soundOn();
 
@@ -192,7 +195,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) naviga
 
 
 return {
-  $, PROFILE_KEY, SOL_KEY, MJ_KEY, readJSON, writeJSON, profile, award, levelInfo, titleFor, applyTheme, soundOn, setSound,
+  $, PROFILE_KEY, SOL_KEY, MJ_KEY, readJSON, writeJSON, profile, award, levelInfo, titleFor, applyTheme, settingOn, setSetting,
   sfx, ICON, fmtTime, show, activeScreen, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti, shuffle,
 };
 })();

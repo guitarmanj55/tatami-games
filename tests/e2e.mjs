@@ -24,6 +24,14 @@ async function withSave(page, path, key, edit) {
 
 const newSudoku = async (page) => {
   await withSave(page, '/sudoku.html', SUDOKU);
+  await startSudoku(page);
+};
+// Same, on the save that is there
+const newSudokuKeep = async (page) => {
+  await withSave(page, '/sudoku.html', SUDOKU, (s) => ({ ...s, current: null }));
+  await startSudoku(page);
+};
+const startSudoku = async (page) => {
   await go('quick')(page);
   await page.click('[data-act=pick][data-k=easy]');
   await page.locator('#board').waitFor();
@@ -140,6 +148,20 @@ const sudokuHomeFull = async (page) => {
   await page.locator('[data-go=resume]').waitFor();
 };
 
+// The theme shop and journal open from the hub only
+const hub = (page) => page.goto(new URL('/', page.url()).href, { waitUntil: 'load' });
+const openShop = async (page) => {
+  await hub(page);
+  await page.click('a[href="sudoku.html#shop"]');
+  await page.locator('#screen-shop.active').waitFor();
+};
+const openJournal = async (page) => {
+  await hub(page);
+  await go('records')(page);
+  await page.click('[data-act=journal]');
+  await page.locator('#screen-journal.active').waitFor();
+};
+
 const SCREENS = {
   'tatami-games': [{ name: 'every game under way', open: hubFull, locked: true }, popup('records', go('records')), popup('settings', go('settings'))],
   'tatami-sudoku': [
@@ -149,10 +171,9 @@ const SCREENS = {
     popup('won', lastSquare(true)),
     popup('lost', lastSquare(false)),
     popup('quick play', go('quick')),
-    popup('settings', go('settings')),
     { name: 'quest map', open: go('map') },
-    { name: 'shop', open: go('shop') },
-    { name: 'journal', open: go('journal') },
+    { name: 'shop', open: openShop },
+    { name: 'journal', open: openJournal },
   ],
   'tatami-solitaire': [
     { name: 'playing', open: solitairePlaying, wait: 1500 },
@@ -176,6 +197,21 @@ async function sudokuBackToHub(page, { check }) {
   await page.locator('.hub-back').tap();
   await page.waitForURL((u) => u.pathname === '/', { timeout: 5000 }).catch(() => {});
   check('hub button opens the main menu', new URL(page.url()).pathname === '/', page.url());
+  for (const [name, open] of [['shop', openShop], ['journal', openJournal]]) {
+    await open(page);
+    await page.locator('.screen.active [data-go=home]').tap();
+    await page.waitForURL((u) => u.pathname === '/', { timeout: 5000 }).catch(() => {});
+    check(`back from the ${name} returns to the main menu`, new URL(page.url()).pathname === '/', page.url());
+  }
+  // Sudoku's options are switched in the hub's settings and must reach the game
+  const timerSwitch = async () => { await hub(page); await go('settings')(page); await page.click('[data-k=timer]'); };
+  const clocks = async () => { await newSudokuKeep(page); return page.locator('#screen-game').getByText('⏱').count(); };
+  await timerSwitch();
+  check('timer switched off in the main menu is hidden in Sudoku', (await clocks()) === 0);
+  await timerSwitch();
+  check('timer switched back on shows in Sudoku', (await clocks()) === 1);
+  await page.goto(new URL('/sudoku.html', page.url()).href, { waitUntil: 'load' });
+  check('Sudoku menu has no themes, journal or settings', !(await page.locator('#screen-home .mini-row').count()));
   await page.goto(new URL('/sudoku.html', page.url()).href, { waitUntil: 'load' });
 }
 

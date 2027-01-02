@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-const { $, PROFILE_KEY, SOL_KEY, MJ_KEY, readJSON, writeJSON, profile, levelInfo, titleFor, applyTheme, soundOn, setSound, sfx, ICON, fmtTime, modal, closeModal, modalOpen, confirmModal, toast } = Common;
+const { $, PROFILE_KEY, SOL_KEY, MJ_KEY, readJSON, writeJSON, profile, levelInfo, titleFor, applyTheme, settingOn, setSetting, sfx, ICON, fmtTime, modal, closeModal, modalOpen, confirmModal, toast } = Common;
 
 const PETALS = '<div class="petals">' + Array.from({ length: 12 }, () =>
   `<i style="left:${(Math.random() * 100).toFixed(1)}%;animation-duration:${(9 + Math.random() * 9).toFixed(1)}s;animation-delay:-${(Math.random() * 18).toFixed(1)}s;width:${(6 + Math.random() * 7).toFixed(0)}px;height:${(5 + Math.random() * 5).toFixed(0)}px"></i>`).join('') + '</div>';
@@ -54,8 +54,9 @@ function recordsModal() {
       ${row('Solitaire', sol.played || 0, sol.won || 0, fin(bestOf(sol.best)), sol.time)}
       ${row('Mahjong', mj.played || 0, mj.won || 0, fin(bestOf(mj.best)), mj.time)}
     </table></div>
-    <p class="muted" style="font-size:12px">Sudoku counts solved puzzles; its journal has the full breakdown and achievements.</p>
-    <div class="m-btns"><button class="btn primary" data-act="close">Done</button></div>`);
+    <p class="muted" style="font-size:12px">Sudoku counts solved puzzles.</p>
+    <div class="m-btns"><button class="btn" data-act="journal">Sudoku journal &amp; achievements</button><button class="btn primary" data-act="close">Done</button></div>`,
+    { journal: () => { location.href = 'sudoku.html#journal'; } });
 }
 
 /* ---------- Backup, restore & reset (all three games) ---------- */
@@ -71,9 +72,13 @@ function safeSave(v, depth = 0) {
 }
 const validSudoku = d => d && typeof d === 'object' && Number.isFinite(d.xp) && Number.isFinite(d.gold ?? 0) && typeof d.quest === 'object';
 
+const SUDOKU_SETTINGS = [['peers', 'Highlight row, column &amp; box'], ['same', 'Highlight matching numbers'], ['autoNotes', 'Auto-clear notes'], ['timer', 'Show timer']];
 function settingsModal() {
+  const row = ([k, l]) => `<div class="set-row" data-act="toggle" data-k="${k}"><span>${l}</span><span class="switch ${settingOn(k) ? 'on' : ''}"></span></div>`;
   modal(`<h2>Settings</h2>
-    <div class="set-list"><div class="set-row" data-act="sound"><span>Sound effects</span><span class="switch ${soundOn() ? 'on' : ''}"></span></div></div>
+    <div class="set-list">${row(['sound', 'Sound effects'])}</div>
+    <h3 class="section-title" style="text-align:left;margin-top:16px">Sudoku</h3>
+    <div class="set-list" style="margin-top:0">${SUDOKU_SETTINGS.map(row).join('')}</div>
     <p class="muted" style="font-size:12px;margin-top:14px">Progress saves automatically on this device. A backup code holds all three games, so you can move it or keep it safe.</p>
     <div class="m-btns">
       <button class="btn" data-act="backup">Copy backup code</button>
@@ -81,7 +86,12 @@ function settingsModal() {
       <button class="btn danger" data-act="reset">Reset all progress</button>
       <button class="btn primary" data-act="close">Done</button>
     </div>`, {
-    sound: el => { setSound(!soundOn()); el.querySelector('.switch').classList.toggle('on', soundOn()); if (soundOn()) sfx.coin(); },
+    toggle: el => {
+      const k = el.dataset.k, on = !settingOn(k);
+      setSetting(k, on);
+      el.querySelector('.switch').classList.toggle('on', on);
+      if (k === 'sound' && on) sfx.coin();
+    },
     backup: () => {
       const data = { v: 2, sudoku: readJSON(PROFILE_KEY), solitaire: readJSON(SOL_KEY), mahjong: readJSON(MJ_KEY) };
       const code = btoa(unescape(encodeURIComponent(JSON.stringify(data))));
@@ -132,6 +142,4 @@ document.addEventListener('click', e => {
 
 applyTheme();
 render();
-// Sudoku's settings link here for backups
-if (location.hash === '#settings') { history.replaceState(null, '', location.pathname); settingsModal(); }
 })();

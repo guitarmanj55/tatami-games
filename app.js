@@ -260,12 +260,7 @@ function renderHome() {
     ${g ? `<button class="big primary" data-go="resume"><span class="bi">▶️</span><span><b>Continue</b><small>${describeGame(g)} · ${fmtTime(g.elapsed)}</small></span><span class="chev">›</span></button>` : ''}
     <button class="big" data-go="map"><span class="bi">🏯</span><span><b>Quest</b><small>${next ? REALMS[next.r].icon + ' ' + REALMS[next.r].name + ' · ' + stageLabel(next.s) : '🌕 Every realm conquered!'}</small></span><span class="chev">›</span></button>
     <button class="big" data-go="daily" ${dailyDone ? 'disabled' : ''}><span class="bi">🏮</span><span><b>Daily Challenge</b><small>${dailyDone ? `Solved in ${fmtTime(dailyDone.time)} · back tomorrow` : DIFFS[dailyDiff()].name + ' · bonus gold'}${streak ? ` · <span class="streak">🔥 ${streak}</span>` : ''}</small></span><span class="chev">${dailyDone ? '✓' : '›'}</span></button>
-    <button class="big" data-go="quick"><span class="bi">🎴</span><span><b>Quick Play</b><small>Any difficulty, no hearts</small></span><span class="chev">›</span></button>
-    <div class="mini-row">
-      <button data-go="shop">🪭<span>Themes</span></button>
-      <button data-go="journal">📜<span>Journal</span></button>
-      <button data-go="settings">⚙️<span>Settings</span></button>
-    </div>`;
+    <button class="big" data-go="quick"><span class="bi">🎴</span><span><b>Quick Play</b><small>Any difficulty, no hearts</small></span><span class="chev">›</span></button>`;
 }
 
 /* ---------- Quest map ---------- */
@@ -947,24 +942,6 @@ function renderJournal() {
     <div class="ach-grid">${ACHIEVEMENTS.map(a => `<div class="ach ${S.ach[a.id] ? '' : 'locked'}"><span class="ai">${a.icon}</span><div><b>${a.name}</b><small>${a.desc}</small></div></div>`).join('')}</div>`;
 }
 
-/* ---------- Settings ---------- */
-const SETTING_ROWS = [['sound', 'Sound effects'], ['peers', 'Highlight row, column & box'], ['same', 'Highlight matching numbers'], ['autoNotes', 'Auto-clear notes'], ['timer', 'Show timer']];
-function settingsModal() {
-  modal(`<h2>Settings</h2>
-    <div class="set-list">${SETTING_ROWS.map(([k, l]) => `<div class="set-row" data-act="toggle" data-k="${k}"><span>${l}</span><span class="switch ${S.settings[k] ? 'on' : ''}"></span></div>`).join('')}</div>
-    <p class="muted" style="font-size:12px;margin-top:14px">Backups and resets cover all three games, so they live in the main menu's settings.</p>
-    <div class="m-btns">
-      <button class="btn" data-go="hub-settings">Backup &amp; reset</button>
-      <button class="btn primary" data-act="close">Done</button>
-    </div>`, {
-    toggle: el => {
-      const k = el.dataset.k; S.settings[k] = !S.settings[k]; persist();
-      el.querySelector('.switch').classList.toggle('on', S.settings[k]);
-      if (k === 'sound' && S.settings.sound) sfx.coin();
-    },
-  });
-}
-
 /* ---------- Navigation ---------- */
 function goHome() { renderHome(); show('home'); }
 document.addEventListener('click', e => {
@@ -972,16 +949,12 @@ document.addEventListener('click', e => {
   if (modalOpen()) closeModal();
   sfx.tap();
   switch (t.dataset.go) {
-    case 'home': if (openedShop && activeScreen() === 'screen-shop') location.href = './'; else goHome(); break;
+    case 'home': if (['screen-shop', 'screen-journal'].includes(activeScreen())) location.href = './'; else goHome(); break;
     case 'hub': location.href = './'; break;
-    case 'hub-settings': location.href = './#settings'; break;
     case 'map': openMap(); break;
     case 'resume': openGame(); break;
     case 'daily': startDaily(); break;
     case 'quick': quickModal(); break;
-    case 'shop': renderShop(); show('shop'); break;
-    case 'journal': renderJournal(); show('journal'); break;
-    case 'settings': settingsModal(); break;
   }
 });
 
@@ -1029,9 +1002,12 @@ document.addEventListener('keydown', e => {
 if (S.current && !(S.current.puzzle && S.current.puzzle.length === 81)) S.current = null;
 applyTheme();
 buildGameScreen();
-// The hub links straight to the theme shop; its back button then returns to the hub
-const openedShop = location.hash === '#shop';
-if (openedShop) { history.replaceState(null, '', location.pathname); renderShop(); show('shop'); } else goHome();
+// The theme shop and journal are opened from the hub only, and their back button returns there
+const opened = location.hash;
+if (opened) history.replaceState(null, '', location.pathname);
+if (opened === '#shop') { renderShop(); show('shop'); }
+else if (opened === '#journal') { renderJournal(); show('journal'); }
+else goHome();
 // A page restored from the back/forward cache holds a stale save; reload so gold earned in other games isn't overwritten
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

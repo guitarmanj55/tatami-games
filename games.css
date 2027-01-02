@@ -45,13 +45,6 @@ html:has(.play-page) { overflow: hidden; }
   /* one line each, so a long save can't push the bottom row off */
   #screen-home .big > span:nth-child(2), #screen-home .pinfo { min-width: 0; }
   #screen-home .big small, #screen-home .ptitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* Sudoku with a puzzle to continue has one more row */
-  #screen-home:has([data-go="resume"]) .hero { padding: 2px 0 12px; }
-  #screen-home:has([data-go="resume"]) .hero .sun { width: 108px; height: 108px; margin-left: -54px; }
-  #screen-home:has([data-go="resume"]) .hero .seal { width: 50px; height: 50px; font-size: 28px; margin-top: 12px; }
-  #screen-home:has([data-go="resume"]) .hero h1 { font-size: 30px; margin-top: 4px; }
-  #screen-home:has([data-go="resume"]) .hero .tag { display: none; }
-  #screen-home:has([data-go="resume"]) .big { padding-top: 11px; padding-bottom: 11px; }
 }
 
 /* 詰 is the checkmate mark in shogi */
