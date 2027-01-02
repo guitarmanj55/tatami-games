@@ -7,7 +7,7 @@
 import { runPhoneCheck } from '../../e2e-kit/run.mjs';
 import { fileURLToPath } from 'node:url';
 import '../solitaire-core.js';
-import { campaignFlow, campaignScreens, GAMES, mahjongBosses, solitaireBosses } from './campaign-e2e.mjs';
+import { campaignFlow, campaignScreens, GAMES, hubCampaign, hubStages, mahjongBosses, solitaireBosses } from './campaign-e2e.mjs';
 
 const appDir = fileURLToPath(new URL('..', import.meta.url));
 const go = (name) => (page) => page.locator(`[data-go="${name}"]:visible`).first().click();
@@ -171,7 +171,7 @@ const openJournal = async (page) => {
 };
 
 const SCREENS = {
-  'tatami-games': [{ name: 'every game under way', open: hubFull, locked: true }, popup('records', go('records')), popup('settings', go('settings'))],
+  'tatami-games': [{ name: 'every game under way', open: hubFull, locked: true }, { name: 'campaign stages under way', open: hubStages, locked: true }, popup('records', go('records')), popup('settings', go('settings'))],
   'tatami-sudoku': [
     { name: 'home with a puzzle to continue', open: sudokuHomeFull, locked: true },
     { name: 'playing', open: newSudoku },
@@ -271,7 +271,7 @@ const mahjongCampaign = (page, ctx) => campaignFlow(page, ctx, GAMES.mahjong);
 
 let failed = 0;
 const only = process.argv[2];
-const pages = [['tatami-games', '/'], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry],
+const pages = [['tatami-games', '/', hubCampaign], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry],
   ['tatami-mahjong-map', '/mahjong.html', mahjongCampaign], ['tatami-mahjong-stages', '/mahjong.html', mahjongBosses],
   ['tatami-solitaire-map', '/solitaire.html', solitaireCampaign], ['tatami-solitaire-stages', '/solitaire.html', solitaireBosses]];
 if (only && !pages.some(([name]) => name === only)) throw new Error(`unknown page ${only}`);

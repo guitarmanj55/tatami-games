@@ -239,3 +239,44 @@ export async function solitaireBosses(page, { check }) {
   const again = await stage();
   check('solitaire: retry deals the same stage with its limit', again.moves === 0 && again.moveLimit === limit.moveLimit && same(again.tab, limit.tab));
 }
+
+/** The hub with a save of each game's. `make` gives one game's save. */
+export async function openHub(page, make) {
+  await page.goto(new URL('/', page.url()).href, { waitUntil: 'load' });
+  await page.evaluate((list) => { localStorage.clear(); for (const [k, v] of list) localStorage.setItem(k, JSON.stringify(v)); },
+    [...Object.values(GAMES).map((K) => [K.key, { stats: K.stats, ...make(K) }]), [PROFILE, { xp: 987654, gold: 99999 }]]);
+  await page.reload({ waitUntil: 'load' });
+}
+export const hubStages = (page) => openHub(page, (K) => ({ campaign: won(28), stage: K.stage(2, 8), current: null }));
+
+/** What the hub says about campaigns, and a backup made in the middle of one */
+export async function hubCampaign(page, { check }) {
+  const line = (K) => page.locator(`a[href="${K.path.slice(1)}"] small`).textContent();
+  for (const K of Object.values(GAMES)) {
+    const says = async (name, save, text) => { await openHub(page, () => save); const t = await line(K); check(`hub: ${K.game} card shows ${name}`, t.includes(text), t); };
+    await says('a stage in progress', { campaign: won(28), stage: K.stage(2, 8), current: null }, `Campaign stage in progress: ${C.REALMS[K.game][2].name}, stage 9`);
+    await says('a boss in progress', { campaign: won(29), stage: K.stage(2, 9), current: null }, `Campaign stage in progress: ${C.REALMS[K.game][2].name}, boss`);
+    await says('campaign stars', { campaign: won(10), stage: null, current: null }, '★ 21 of 150 campaign stars');
+  }
+
+  // play a little of each stage, so both saves hold what a real one does
+  const before = {};
+  await openHub(page, (K) => ({ campaign: won(18), stage: K.stage(1, 8), current: K.free() }));
+  for (const K of Object.values(GAMES)) {
+    await page.goto(new URL(K.path, page.url()).href, { waitUntil: 'load' });
+    await campaign(page); await sleep(page, 900);
+    await K.move(page, K.stage(1, 8)); await sleep(page, 500);
+    if (K === solitaire) { for (let i = 0; i < 5; i++) { await K.move(page); await sleep(page, 300); } }
+    await back(page); await back(page);
+    before[K.key] = await read(page, K.key);
+  }
+  check('backup: Solitaire keeps five moves of undo', before[solitaire.key].stage.undo.length === 5, `${before[solitaire.key].stage.undo.length}`);
+  await page.goto(new URL('/', page.url()).href, { waitUntil: 'load' });
+  await page.click('[data-go=settings]'); await page.click('[data-act=backup]');
+  const code = await page.locator('#modal textarea').inputValue();
+  await page.click('[data-act=back]'); await page.click('[data-act=reset]'); await page.locator('#modal .btn.primary, #modal .btn.danger').first().click();
+  check('backup: reset wipes both campaigns', (await read(page, solitaire.key)) === null && (await read(page, mahjong.key)) === null);
+  await page.click('[data-go=settings]'); await page.click('[data-act=restore]');
+  await page.locator('#modal textarea').fill(code); await page.click('[data-act=apply]'); await sleep(page, 300);
+  for (const K of Object.values(GAMES)) check(`backup: ${K.game} taken mid-stage restores exactly`, same(await read(page, K.key), before[K.key]));
+}

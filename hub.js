@@ -8,16 +8,23 @@ const PETALS = '<div class="petals">' + Array.from({ length: 12 }, () =>
 const questStars = p => Object.values(p.quest || {}).reduce((a, q) => a + (q.stars || 0), 0);
 const winsText = st => st && st.won ? `${st.won} win${st.won > 1 ? 's' : ''}${st.bestStreak > 1 ? ` · best streak ${st.bestStreak}` : ''}` : 'Not won yet';
 
+// A game's line once its campaign is under way: the stage in play, else the stars so far
+function campaignLine(game, save) {
+  const g = save.stage, R = g && Campaign.REALMS[game][g.r], stars = Campaign.starsTotal(save.campaign || {});
+  if (R) return `Campaign stage in progress: ${R.name}, ${g.s === Campaign.BOSS ? 'boss' : 'stage ' + (g.s + 1)}`;
+  return stars ? `★ ${stars} of 150 campaign stars` : '';
+}
+
 function render() {
   const p = profile(), li = levelInfo(p.xp || 0), sol = readJSON(SOL_KEY) || {}, mj = readJSON(MJ_KEY) || {};
   const sStats = p.stats || {};
   const games = [
     { href: 'sudoku.html', seal: '数', name: 'Sudoku Quest', jp: '数独', live: !!p.current,
       info: p.current ? 'Puzzle in progress · ' + fmtTime(p.current.elapsed) : `${sStats.solved || 0} solved · ⭐ ${questStars(p)} quest stars` },
-    { href: 'solitaire.html', seal: '札', name: 'Solitaire', jp: '一人札', live: !!(sol.current && sol.current.moves),
-      info: sol.current && sol.current.moves ? `Deal in progress · Draw ${sol.current.draw} · ${sol.current.moves} moves` : 'Klondike · ' + winsText(sol.stats) },
-    { href: 'mahjong.html', seal: '牌', name: 'Mahjong', jp: '麻雀', live: !!(mj.current && mj.current.history && mj.current.history.length),
-      info: mj.current && mj.current.history && mj.current.history.length ? `Board in progress · ${mj.current.faces.filter(f => f >= 0).length} tiles left` : 'Tile matching · ' + winsText(mj.stats) },
+    { href: 'solitaire.html', seal: '札', name: 'Solitaire', jp: '一人札', live: !!(sol.current && sol.current.moves) || !!sol.stage,
+      info: sol.current && sol.current.moves ? `Deal in progress · Draw ${sol.current.draw} · ${sol.current.moves} moves` : campaignLine('solitaire', sol) || 'Klondike · ' + winsText(sol.stats) },
+    { href: 'mahjong.html', seal: '牌', name: 'Mahjong', jp: '麻雀', live: !!(mj.current && mj.current.history && mj.current.history.length) || !!mj.stage,
+      info: mj.current && mj.current.history && mj.current.history.length ? `Board in progress · ${mj.current.faces.filter(f => f >= 0).length} tiles left` : campaignLine('mahjong', mj) || 'Tile matching · ' + winsText(mj.stats) },
   ];
   $('#screen-home').innerHTML = `
     ${PETALS}
@@ -70,7 +77,8 @@ function safeSave(v, depth = 0) {
   if (typeof v !== 'object') return false;
   return Object.entries(v).every(([k, x]) => /^[\w .:-]{1,40}$/.test(k) && safeSave(x, depth + 1));
 }
-const validSudoku = d => d && typeof d === 'object' && Number.isFinite(d.xp) && Number.isFinite(d.gold ?? 0) && typeof d.quest === 'object';
+// Someone who has only played the other games has a wallet but no Sudoku progress, maybe not even any XP yet
+const validSudoku = d => d && typeof d === 'object' && Number.isFinite(d.xp ?? 0) && Number.isFinite(d.gold ?? 0) && typeof (d.quest ?? {}) === 'object';
 
 const SUDOKU_SETTINGS = [['peers', 'Highlight row, column &amp; box'], ['same', 'Highlight matching numbers'], ['autoNotes', 'Auto-clear notes'], ['timer', 'Show timer']];
 function settingsModal() {
@@ -115,6 +123,7 @@ function settingsModal() {
               if (!safeSave(data)) throw 0;
               // codes made before the hub existed hold just the Sudoku save
               const parts = data.v === 2 ? data : { sudoku: data, solitaire: null, mahjong: null };
+              if (data.v !== 2 && !(Number.isFinite(data.xp) && data.quest)) throw 0;
               if (parts.sudoku !== null && !validSudoku(parts.sudoku)) throw 0;
               [[PROFILE_KEY, parts.sudoku], [SOL_KEY, parts.solitaire], [MJ_KEY, parts.mahjong]].forEach(([k, v]) => {
                 if (v && typeof v === 'object') writeJSON(k, v); else localStorage.removeItem(k);
