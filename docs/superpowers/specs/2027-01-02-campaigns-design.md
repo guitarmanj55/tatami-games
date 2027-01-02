@@ -1,6 +1,6 @@
 # Mahjong and Solitaire campaigns: design
 
-Status: draft, waiting for approval. Items marked **(call)** were chosen by the designer, not asked for; change them freely.
+Status: approved 2027-01-02. Items marked **(call)** were chosen by the designer, not asked for; change them freely.
 
 ## Intent
 
