@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 const { $, SOL_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti, shuffle } = Common;
-const { deal, stuck } = Solitaire;
+const { deal, canTurn, turn, legal, play, finished, stuck } = Solitaire;
 
 /* ---------- Cards ---------- */
 // A card is 0..51: suit = c / 13 (spades, hearts, diamonds, clubs), rank = c % 13 + 1.
@@ -123,40 +123,24 @@ function pickable(loc) {
   return loc.idx === arr.length - 1 ? [arr[loc.idx]] : null;
 }
 const canFound = c => G.found[suit(c)].length === rank(c) - 1;
-function canTab(c, t) {
-  const col = G.tab[t];
-  if (!col.length) return rank(c) === 13;
-  const top = col[col.length - 1];
-  return red(top) !== red(c) && rank(top) === rank(c) + 1;
-}
-function canMove(loc, to, ids) {
-  if (to.pile === 'found') return ids.length === 1 && loc.pile !== 'found' && canFound(ids[0]);
-  return !(loc.pile === 'tab' && loc.col === to.col) && canTab(ids[0], to.col);
-}
+const canMove = (loc, to) => legal(G, loc, to);
 const snapshot = () => { history.push(JSON.stringify(G)); if (history.length > 200) history.shift(); };
 function touched() {
   if (!G.counted) { G.counted = true; S.stats.played++; }
-  G.moves++;
 }
-function doMove(loc, to, ids) {
+function doMove(loc, to) {
   snapshot();
-  pileArr(loc).splice(loc.idx);
-  if (to.pile === 'found') G.found[suit(ids[0])].push(ids[0]); else G.tab[to.col].push(...ids);
-  let flipped = false;
-  if (loc.pile === 'tab') {
-    const col = G.tab[loc.col];
-    if (col.length && G.hid[loc.col] >= col.length) { G.hid[loc.col] = col.length - 1; flipped = true; }
-  }
+  const { flipped } = play(G, loc, to);
   touched();
   to.pile === 'found' ? sfx.place() : sfx.card();
   if (flipped) setTimeout(sfx.flip, 120);
   afterMove();
 }
 function drawStock() {
-  if (!G.stock.length && !G.waste.length) return;
+  if (!canTurn(G)) return;
   snapshot();
-  if (!G.stock.length) { G.stock = G.waste.reverse(); G.waste = []; sfx.flip(); }
-  else { for (let k = 0; k < G.draw && G.stock.length; k++) G.waste.push(G.stock.pop()); sfx.card(); }
+  if (G.stock.length) sfx.card(); else sfx.flip();
+  turn(G);
   touched();
   afterMove();
 }
@@ -187,7 +171,7 @@ function showStuck() {
     new: () => { closeModal(); start(G.draw); },
   });
 }
-const canAutoFinish = () => !!G && !busy && !G.stock.length && !G.waste.length && G.hid.every(h => h === 0) && G.tab.some(c => c.length);
+const canAutoFinish = () => !!G && !busy && finished(G) && G.tab.some(c => c.length);
 
 // Tap: send the cards to the most useful legal spot
 function smartMove(loc) {

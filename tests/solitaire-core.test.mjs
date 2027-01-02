@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import '../solitaire-core.js';
 
-const { deal, stuck, deckCards } = globalThis.Solitaire;
+const { deal, stuck, deckCards, seededDeck, canTurn, turn, legal, play, finished, outOfMoves } = globalThis.Solitaire;
 
 // 'K♠' style names keep the boards readable; suits run spades, hearts, diamonds, clubs as in the game
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
@@ -117,4 +117,48 @@ test('random games: a stuck board stays stuck however you shuffle it about', () 
     }
   }
   assert.ok(stuckGames > 5, `random play should often get stuck, got ${stuckGames}`);
+});
+
+test('the same seed gives the same deck', () => {
+  assert.deepEqual(seededDeck(5), seededDeck(5));
+  assert.notDeepEqual(seededDeck(5), seededDeck(6));
+  assert.equal(new Set(seededDeck(5)).size, 52);
+});
+test('three trips means turning the pile over twice', () => {
+  const g = { ...deal(seededDeck(5), 1), maxTrips: 3 };
+  let overs = 0, turns = 0;
+  while (canTurn(g)) { if (!g.stock.length) overs++; turn(g); turns++; }
+  assert.equal(overs, 2);
+  assert.equal(g.trip, 3);
+  assert.equal(g.moves, turns);
+  assert.equal(g.waste.length, 24);
+});
+test('without a trip limit the deck turns for ever', () => {
+  const g = deal(seededDeck(5), 3);
+  for (let i = 0; i < 100; i++) { assert.ok(canTurn(g)); turn(g); }
+});
+test('on the last trip, cards already passed are out of reach', () => {
+  // Kd is under Qd in the waste and only another trip would bring it back
+  const b = { tab: [...filler, '|'], waste: 'Kd Qd', draw: 1 };
+  assert.equal(stuck({ ...board(b), trip: 3, maxTrips: 3 }), true);
+  assert.equal(stuck({ ...board(b), trip: 2, maxTrips: 3 }), false);
+});
+test('the move limit stops counting once the game can finish itself', () => {
+  const up = board({ tab: ['| Ks', '| Kh', '| Kd', '| Kc'], found: [12, 12, 12, 12] });
+  assert.equal(finished(up), true);
+  assert.equal(outOfMoves({ ...up, moves: 90, moveLimit: 90 }), false);
+  const g = board({ tab: ['2s | Ks'] });
+  assert.equal(outOfMoves({ ...g, moves: 89, moveLimit: 90 }), false);
+  assert.equal(outOfMoves({ ...g, moves: 90, moveLimit: 90 }), true);
+  assert.equal(outOfMoves({ ...g, moves: 900 }), false);
+});
+test('playing a card turns over the one below and counts a move', () => {
+  const g = { ...board({ tab: ['2s | 9s', '| 10h'] }), moves: 0 };
+  const from = { pile: 'tab', col: 0, idx: 1 };
+  assert.equal(legal(g, from, { pile: 'tab', col: 1 }), true);
+  assert.equal(legal(g, from, { pile: 'tab', col: 0 }), false);
+  assert.equal(legal(g, from, { pile: 'found' }), false);
+  assert.equal(legal(g, { pile: 'tab', col: 0, idx: 0 }, { pile: 'found' }), false); // face down
+  assert.deepEqual(play(g, from, { pile: 'tab', col: 1 }), { flipped: true });
+  assert.deepEqual([g.tab[0], g.tab[1].length, g.hid[0], g.moves], [cards('2s'), 2, 0, 1]);
 });
