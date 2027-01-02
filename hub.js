@@ -106,6 +106,8 @@ function settingsModal() {
     },
     backup: () => {
       const data = { v: 2, sudoku: readJSON(PROFILE_KEY), solitaire: readJSON(SOL_KEY), mahjong: readJSON(MJ_KEY) };
+      // Solitaire's whole undo history would make the code too long to paste: keep the last five moves
+      for (const g of [data.solitaire?.current, data.solitaire?.stage]) if (Array.isArray(g?.undo)) g.undo = g.undo.slice(-5);
       const code = btoa(unescape(encodeURIComponent(JSON.stringify(data))));
       modal(`<h2>Backup code</h2><p class="muted">Copy this and keep it somewhere safe (Notes works).</p><textarea class="code" readonly>${code}</textarea>
         <div class="m-btns"><button class="btn primary" data-act="copy">Copy</button><button class="btn" data-act="back">Back</button></div>`,

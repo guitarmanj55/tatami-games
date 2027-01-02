@@ -267,11 +267,12 @@ export async function hubCampaign(page, { check }) {
     await page.goto(new URL(K.path, page.url()).href, { waitUntil: 'load' });
     await campaign(page); await sleep(page, 900);
     await K.move(page, K.stage(1, 8)); await sleep(page, 500);
-    if (K === solitaire) { for (let i = 0; i < 5; i++) { await K.move(page); await sleep(page, 300); } }
+    if (K === solitaire) { for (let i = 0; i < 7; i++) { await K.move(page); await sleep(page, 300); } }
     await back(page); await back(page);
     before[K.key] = await read(page, K.key);
   }
-  check('backup: Solitaire keeps five moves of undo', before[solitaire.key].stage.undo.length === 5, `${before[solitaire.key].stage.undo.length}`);
+  check('backup: the stage itself keeps every undo', before[solitaire.key].stage.undo.length === 8, `${before[solitaire.key].stage.undo.length}`);
+  before[solitaire.key].stage.undo.splice(0, 3); // the code holds the last five, so it stays short enough to paste
   await page.goto(new URL('/', page.url()).href, { waitUntil: 'load' });
   await page.click('[data-go=settings]'); await page.click('[data-act=backup]');
   const code = await page.locator('#modal textarea').inputValue();
@@ -343,6 +344,7 @@ export async function mahjongGuards(page, ctx) {
 export async function solitaireGuards(page, ctx) {
   const { check } = ctx, K = solitaire, g = K.stage(2, 9);
   await campaignGuards(page, ctx, K);
+  await solitaireUndo(page, ctx);
   // last trip, a dead deck, and one useful move: 6 of hearts onto the 7 of clubs frees the 7 of spades
   const tops = [[6, 18], [45], [48], [9], [50], [11], [41]], used = new Set([0, 1, 2, 3, 4, 5, 25, ...tops.flat()]);
   const rest = Array.from({ length: 52 }, (_, i) => i).filter((c) => !used.has(c));
@@ -363,4 +365,23 @@ export async function solitaireGuards(page, ctx) {
 export async function hubStageFirst(page, { check }) {
   await openHub(page, (K) => ({ campaign: won(18), stage: K.stage(1, 8), current: K === mahjong ? { ...K.free(), history: [[0, 1, 1, 1]] } : { ...K.free(), moves: 9 } }));
   for (const K of Object.values(GAMES)) { const t = await page.locator(`a[href="${K.path.slice(1)}"] small`).textContent(); check(`hub: ${K.game} stage shows even with a free game under way`, t.includes('Campaign: '), t); }
+}
+
+/** Solitaire's undo goes all the way back, however often the game was left or closed */
+async function solitaireUndo(page, { check }) {
+  const K = solitaire, free = K.free(), stage = K.stage(0, 1), undo = page.locator('[data-tool=undo]');
+  await open(page, K, { campaign: won(1), current: free, stage });
+  for (const [name, go, field, start] of [['free game', 'resume', 'current', free], ['stage', 'campaign', 'stage', stage]]) {
+    const enter = async () => { await page.click(`[data-go=${go}]`); await sleep(page, 500); };
+    const moves = async (n) => { for (let i = 0; i < n; i++) { await K.move(page); await sleep(page, 300); } };
+    await enter(); await moves(4); await back(page);
+    if (field === 'stage') await back(page); // by way of the map
+    await enter(); await moves(4);
+    await page.reload({ waitUntil: 'load' }); await enter();
+    let n = 0;
+    while (n < 12 && await undo.isEnabled()) { await undo.click(); await sleep(page, 60); n++; }
+    const now = (await read(page, K.key))[field];
+    check(`solitaire: every move of a ${name} can be undone after leaving and closing`, n === 8 && same([now.stock, now.waste, now.tab, now.hid], [start.stock, start.waste, start.tab, start.hid]), `${n} of 8`);
+    await back(page); if (field === 'stage') await back(page);
+  }
 }

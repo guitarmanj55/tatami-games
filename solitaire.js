@@ -20,22 +20,21 @@ function load() {
   return s ? { ...d, ...s, stats: { ...d.stats, ...s.stats } } : d;
 }
 const S = load();
-const KEEP_UNDOS = 5; // how many moves back a stage can still go after the app has been closed
-function persist() {
-  if (inStage()) G.undo = history.slice(-KEEP_UNDOS).map(h => JSON.parse(h));
-  writeJSON(SOL_KEY, S);
-}
+const persist = () => writeJSON(SOL_KEY, S);
+const MAX_UNDOS = 200;
+const savedUndos = g => (Array.isArray(g.undo) ? g.undo.filter(validBoard) : []);
 if (!validBoard(S.current)) S.current = null;
+else S.current.undo = savedUndos(S.current);
 // The free game and the campaign stage are saved side by side, so starting one never touches the other
 S.campaign = Campaign.clean(S.campaign);
 if (!validBoard(S.stage) || !Campaign.validStage('solitaire', S.stage)) S.stage = null;
-else S.stage.undo = Array.isArray(S.stage.undo) ? S.stage.undo.filter(validBoard) : [];
+else S.stage.undo = savedUndos(S.stage);
 
 function newDeal(draw) {
   // a few shuffles have no first move at all; skip those
   for (;;) { const g = deal(shuffle(Array.from({ length: 52 }, (_, i) => i)), draw); if (!stuck(g)) return g; }
 }
-let G = null, history = [], busy = false; // G is the game on screen: S.current or S.stage
+let G = null, busy = false; // G is the game on screen: S.current or S.stage. Its `undo` holds the boards before each move
 const live = () => !!G && (G === S.current || G === S.stage);
 const inStage = () => !!G && G === S.stage;
 const rule = k => inStage() && camp.rulesOf(G).includes(k);
@@ -70,7 +69,7 @@ const camp = CampaignUI({
   game: 'solitaire',
   cleared: () => S.campaign,
   current: () => S.stage,
-  setCleared: c => { S.campaign = c; S.stage = null; G = null; history = []; persist(); },
+  setCleared: c => { S.campaign = c; S.stage = null; G = null; persist(); },
   face: (r, s) => faceHTML((s * 5 + r * 7) % 13 + 13 * ((s + r) % 4)), // the card each stage turns over to
   describe: sp => `Draw ${sp.draw}${sp.moveLimit ? `, ${sp.moveLimit} moves` : ''}`,
   start: startStage,
@@ -85,8 +84,8 @@ function renderMenu() {
     <button class="big" data-go="free"><span class="bi">🎴</span><span><b>Free play</b><small>A random deal, draw 1 or draw 3</small></span><span class="chev">›</span></button>
     <div class="mini-row two"><button data-go="rules">📖<span>How to play</span></button><button data-go="stats">📜<span>Records</span></button></div>`;
 }
-const openMenu = () => { G = null; history = []; renderMenu(); show('menu'); };
-function toMap() { const { r } = G; persist(); G = null; history = []; camp.openMap(r); }
+const openMenu = () => { G = null; renderMenu(); show('menu'); };
+function toMap() { const { r } = G; persist(); G = null; camp.openMap(r); }
 
 const slotEl = { stock: $('[data-slot="stock"]', board), found: [...board.querySelectorAll('[data-slot="found"]')], tab: [...board.querySelectorAll('[data-slot="tab"]')] };
 
@@ -146,7 +145,7 @@ function renderStats() {
   $('span', slotEl.stock).textContent = G.maxTrips && !canTurn(G) ? '×' : '↻';
   $('[data-tool="auto"]').classList.toggle('ready', canAutoFinish());
   const left = undosLeft();
-  $('[data-tool="undo"]').disabled = !history.length || !left;
+  $('[data-tool="undo"]').disabled = !G.undo.length || !left;
   $('[data-tool="undo"] span').textContent = Number.isFinite(left) ? `Undo ${left}` : 'Undo';
   $('[data-tool="hint"]').disabled = rule('noHints');
 }
@@ -169,11 +168,11 @@ function pickable(loc) {
 }
 const canFound = c => G.found[suit(c)].length === rank(c) - 1;
 const canMove = (loc, to) => legal(G, loc, to);
-// A stage remembers only the board, so undoing never hands back the hints, undos or moves already used
+// Only the board is remembered, so undoing never hands back hints, undos or time already used
 function snapshot() {
   const { stock, waste, found, tab, hid, moves, trip } = G;
-  history.push(JSON.stringify(inStage() ? { stock, waste, found, tab, hid, moves, trip } : G));
-  if (history.length > 200) history.shift();
+  G.undo.push(JSON.parse(JSON.stringify({ stock, waste, found, tab, hid, moves, trip })));
+  if (G.undo.length > MAX_UNDOS) G.undo.shift();
 }
 function touched() {
   if (!inStage() && !G.counted) { G.counted = true; S.stats.played++; }
@@ -221,7 +220,7 @@ function showStuck() {
   sfx.lose();
   const spent = outOfMoves(G), stage = inStage();
   const btns = [stage ? ['map', 'Map'] : ['new', 'New deal']];
-  if (history.length && undosLeft() && !spent) btns.unshift(['undo', 'Undo last move']);
+  if (G.undo.length && undosLeft() && !spent) btns.unshift(['undo', 'Undo last move']);
   if (G.deck) btns.unshift(['retry', 'Retry this deal']); // games saved before v12 don't know their deal
   const text = spent ? `You've used all ${G.moveLimit} moves.`
     : G.maxTrips && G.trip >= G.maxTrips ? 'No trips through the deck are left, and nothing on the board can move on.'
@@ -301,9 +300,9 @@ function hint() {
 }
 
 function undo() {
-  if (busy || !history.length || !undosLeft() || allHome() || outOfMoves(G)) return;
+  if (busy || !G.undo.length || !undosLeft() || allHome() || outOfMoves(G)) return;
   const spent = G.moves;
-  Object.assign(G, JSON.parse(history.pop()));
+  Object.assign(G, G.undo.pop());
   if (inStage()) { G.moves = spent; G.undos++; } else G.moves++;
   sfx.tap(); persist(); layout();
   checkStuck();
@@ -362,7 +361,7 @@ function win() {
   const key = 'd' + g.draw, newBest = !st.best[key] || g.elapsed < st.best[key];
   st.won++; st.streak++; st.bestStreak = Math.max(st.bestStreak, st.streak); st.time += g.elapsed;
   if (newBest) st.best[key] = g.elapsed;
-  S.current = null; history = [];
+  S.current = null;
   persist();
   const { levelUp } = award(gold, r.xp);
   sfx.win(); confetti(); renderStats();
@@ -393,7 +392,7 @@ function retry() {
 }
 // Puts a game on screen: its title, tools and limits
 function showGame(g) {
-  G = g; history = (g.undo || []).map(b => JSON.stringify(b));
+  G = g; G.undo ||= [];
   const stage = inStage(), rules = stage ? camp.rulesOf(g).map(k => Campaign.RULES[k].name).join(', ') : '';
   $('#sol-top').innerHTML = stage ? topbar(camp.title(g), rules || `Draw ${g.draw}`, '', 'map')
     : topbar('Solitaire', '', `<div class="pill" style="color:var(--gold)">${ICON.coin}${profile().gold || 0}</div>`, 'menu');
