@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import '../solitaire-core.js';
+import '../mahjong-layouts.js';
+import '../mahjong-core.js';
 import '../campaign-core.js';
 import '../campaign-stages.js';
 import { BANDS } from '../scripts/campaign/plan.mjs';
@@ -59,4 +61,32 @@ test('the move-limit boss leaves room to spare', () => {
   fixture('solitaire')[3][9].forEach((line, v) => assert.equal(STAGES.solitaire[3][9].limits[v], Math.ceil(line.moves * 1.4 / 10) * 10));
 });
 test('solitaire gets harder', () => climbs('solitaire', fixture('solitaire').map((R) => R.map((v) => v.map((x) => x.rate)))));
+const { ALL, LAYOUTS, layoutById, build, isFree, matches, deal: dealTiles, dealWithOrder } = globalThis.Mahjong;
+test('five realms of ten mahjong stages, three different deals each', () => shape('mahjong'));
+test('layouts fit the phone and every upper tile rests on something', () => {
+  assert.equal(new Set(ALL.map((L) => L.id)).size, ALL.length);
+  assert.equal(LAYOUTS.length, 4, 'free play keeps its four boards');
+  for (const L of ALL) {
+    const { tiles } = build(L);
+    assert.equal(tiles.length % 2, 0, L.id);
+    assert.ok(tiles.length <= 144, L.id);
+    tiles.forEach((a, i) => {
+      assert.ok(a.x >= 0 && a.y >= 0 && a.x + 2 <= 16 && a.y + 2 <= 20, `${L.id} is too big`);
+      const over = (b) => Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2;
+      assert.ok(!tiles.some((b, j) => i !== j && b.z === a.z && over(b)), `${L.id} has two tiles in one place`);
+      assert.ok(!a.z || tiles.some((b) => b.z === a.z - 1 && over(b)), `${L.id} has a floating tile`);
+    });
+  }
+});
+test('every mahjong version deals and clears', () => each('mahjong', (sp, name) => {
+  const B = build(layoutById(sp.layout)), { faces, order } = dealWithOrder(B, sp.seed), present = faces.map(() => true);
+  assert.deepEqual(dealTiles(B, sp.seed), faces);
+  for (const [a, b] of order) {
+    assert.ok(present[a] && present[b] && isFree(B, a, present) && isFree(B, b, present) && matches(faces[a], faces[b]), name);
+    present[a] = present[b] = false;
+  }
+  assert.ok(present.every((p) => !p), name);
+}));
+test('each mahjong realm has at least four boards', () => STAGES.mahjong.forEach((R) => assert.ok(new Set(R.map((s) => s.layout)).size >= 4)));
+test('mahjong gets harder', () => climbs('mahjong', fixture('mahjong')));
 test('the stage file is under 50KB', () => assert.ok(statSync(at('../campaign-stages.js')).size < 50_000));

@@ -30,6 +30,10 @@
     ] },
   ];
 
+  // Free play offers LAYOUTS; the campaign also has the boards in mahjong-layouts.js
+  const ALL = LAYOUTS.concat(global.MahjongLayouts || []);
+  const layoutById = id => ALL.find(L => L.id === id);
+
   // Expands a layout to [{x, y, z}] plus, per tile, the tiles that block it from above, left and right
   function build(layout) {
     const tiles = [];
@@ -80,23 +84,25 @@
     for (let attempt = 0; attempt < 300; attempt++) {
       const present = new Array(n).fill(false), faces = new Array(n).fill(-1);
       positions.forEach(i => { present[i] = true; });
-      const order = shuffle(pairs.slice(), rnd);
+      const order = shuffle(pairs.slice(), rnd), taken = [];
       let ok = true;
       for (const [a, b] of order) {
         const free = positions.filter(i => present[i] && isFree(B, i, present));
         if (free.length < 2) { ok = false; break; }
         const i = free[Math.floor(rnd() * free.length)];
         let j; do { j = free[Math.floor(rnd() * free.length)]; } while (j === i);
-        faces[i] = a; faces[j] = b; present[i] = present[j] = false;
+        faces[i] = a; faces[j] = b; present[i] = present[j] = false; taken.push([i, j]);
       }
-      if (ok) return faces;
+      if (ok) return { faces, order: taken };
     }
     return null;
   }
-  function deal(B, seed) {
+  // `order` is the pairs to take, in turn, to clear the board
+  function dealWithOrder(B, seed) {
     const rnd = rng(seed), n = B.tiles.length;
     return assign(B, B.tiles.map((_, i) => i), pairsFor(n, rnd), rnd);
   }
+  const deal = (B, seed) => (dealWithOrder(B, seed) || { faces: null }).faces;
   // Re-deals the tiles still on the board so the rest can be cleared; null if no arrangement can be
   function reshuffle(B, faces, seed) {
     const rnd = rng(seed), positions = [], left = [];
@@ -105,7 +111,7 @@
     const pairs = [];
     for (let k = 0; k < left.length; k += 2) pairs.push([left[k], left[k + 1]]);
     const out = assign(B, positions, pairs, rnd);
-    return out && faces.map((f, i) => (f >= 0 ? out[i] : -1));
+    return out && faces.map((f, i) => (f >= 0 ? out.faces[i] : -1));
   }
   function freePairs(B, faces) {
     const present = faces.map(f => f >= 0), free = [];
@@ -115,5 +121,5 @@
     return out;
   }
 
-  global.Mahjong = { LAYOUTS, build, isFree, matches, matchKey, deal, reshuffle, freePairs };
+  global.Mahjong = { LAYOUTS, ALL, layoutById, build, isFree, matches, matchKey, deal, dealWithOrder, reshuffle, freePairs };
 })(typeof window !== 'undefined' ? window : globalThis);
