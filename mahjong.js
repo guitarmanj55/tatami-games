@@ -60,11 +60,12 @@ function load() {
 }
 const S = load();
 const persist = () => writeJSON(MJ_KEY, S);
-const validGame = g => g && BOARDS[g.layout] && Array.isArray(g.faces) && g.faces.length === BOARDS[g.layout].tiles.length && Array.isArray(g.history);
+const validGame = g => g && BOARDS[g.layout] && Array.isArray(g.faces) && g.faces.length === BOARDS[g.layout].tiles.length && g.faces.every(f => Number.isInteger(f) && f >= -1 && f <= 41)
+  && Array.isArray(g.history) && g.history.every(h => Array.isArray(h) && (h.length === 4 ? h.every(Number.isInteger) : Array.isArray(h[0]) && h[0].length === g.faces.length));
 if (!validGame(S.current)) S.current = null;
 // The free game and the campaign stage are saved side by side, so starting one never touches the other
-if (!S.campaign || typeof S.campaign !== 'object') S.campaign = {};
-if (!validGame(S.stage) || !Campaign.REALMS.mahjong[S.stage.r] || !(S.stage.s >= 0 && S.stage.s <= Campaign.BOSS)) S.stage = null;
+S.campaign = Campaign.clean(S.campaign);
+if (!validGame(S.stage) || !Campaign.validStage('mahjong', S.stage) || !Number.isInteger(S.stage.shuffles)) S.stage = null;
 
 /* ---------- Screens ---------- */
 $('#app').innerHTML = `<section id="screen-menu" class="screen active"></section>
@@ -233,7 +234,9 @@ let stuckTimer;
 function checkStuck() {
   clearTimeout(stuckTimer);
   stuckTimer = setTimeout(() => {
-    if (G && activeScreen() === 'screen-game' && G.faces.some(f => f >= 0) && !freePairs(B, G.faces).length) stuck();
+    if (!G || activeScreen() !== 'screen-game') return;
+    if (modalOpen()) return checkStuck();
+    if (G.faces.some(f => f >= 0) && !freePairs(B, G.faces).length) stuck();
   }, 500);
 }
 function undo() {
@@ -294,10 +297,11 @@ function hint() {
   if (!pairs.length) return stuck();
   const [a, b] = pairs[Math.floor(Math.random() * pairs.length)];
   G.hints++; persist(); sfx.tap();
-  [a, b].forEach(i => { tileEl[i].classList.add('hint'); setTimeout(() => tileEl[i].classList.remove('hint'), 1600); });
+  [tileEl[a], tileEl[b]].forEach(el => { el.classList.add('hint'); setTimeout(() => el.classList.remove('hint'), 1600); });
 }
 
 function win() {
+  if (!G || (G !== S.current && G !== S.stage)) return; // already counted
   const g = G, L = layoutById(g.layout), st = S.stats;
   if (inStage()) return camp.win(g, Campaign.mahjongStars(g.hints, g.shuffles), [[fmtTime(g.elapsed), 'Time'], [g.hints, 'Hints'], [g.shuffles, 'Shuffles']]);
   const helps = g.hints + g.shuffles, stars = helps === 0 ? 3 : helps <= 2 ? 2 : 1;
@@ -364,7 +368,7 @@ document.addEventListener('click', e => {
     }
     return;
   }
-  if (!G || busy) return;
+  if (!G || busy || cleared()) return;
   switch (t.dataset.tool) {
     case 'undo': undo(); break;
     case 'hint': hint(); break;

@@ -281,3 +281,85 @@ export async function hubCampaign(page, { check }) {
   await page.locator('#modal textarea').fill(code); await page.click('[data-act=apply]'); await sleep(page, 300);
   for (const K of Object.values(GAMES)) check(`backup: ${K.game} taken mid-stage restores exactly`, same(await read(page, K.key), before[K.key]));
 }
+
+/** Found in review: damaged progress, tools used in the moment after the last move, and losing a game in one tap */
+export async function campaignGuards(page, { check }, K) {
+  const ok = (name, pass, detail) => check(`${K.game}: ${name}`, pass, detail);
+  const errors = []; const note = (e) => errors.push(e.message); page.on('pageerror', note);
+  const onMap = () => page.locator('#screen-map.active').count(), playingNow = () => page.locator('#screen-game.active').count();
+  const stage = K.stage(1, 2);
+
+  for (const [name, bad] of Object.entries(K.damaged(stage))) {
+    await open(page, K, { campaign: won(12), stage: bad }); await campaign(page); await sleep(page, 600);
+    ok(`damaged stage (${name}) still lets you into the campaign`, ((await onMap()) || (await playingNow())) === 1 && !(await page.locator('#modal:visible').count()) && !errors.length, errors.splice(0).join(' | '));
+  }
+  await open(page, K, { campaign: { ...won(3), '0-3': { stars: 9, best: 'x', clears: null }, '9-9': { stars: 1 }, '0-4': 5 } }); await campaign(page);
+  ok('damaged progress still opens the map', (await onMap()) === 1 && !errors.length, errors.splice(0).join(' | '));
+  ok('damaged progress keeps the good stages', (await page.locator('.cstage.done').count()) === 4);
+
+  await open(page, K, { campaign: won(12), stage: { ...stage, elapsed: 300 } }); await campaign(page); await sleep(page, 500); await back(page);
+  await page.click('[data-stage="2"]'); await page.click('[data-act=go]'); await sleep(page, 300);
+  ok('starting a stage again asks first', (await page.locator('#modal:visible').count()) === 1 && (await read(page, K.key)).stage.elapsed >= 300);
+
+  await playing(page, K, K.nearly(0, 3));
+  const tool = K === mahjong ? 'shuffle' : 'hint';
+  await K.finish(page); await page.evaluate((t) => document.querySelector(`[data-tool=${t}]`).click(), tool);
+  await modal(page);
+  ok('a tool tapped just after the last move costs nothing', (await read(page, K.key)).campaign['0-3'].stars === 3 && (await page.locator('#modal h2').textContent()) === 'Stage cleared!');
+  ok('no errors along the way', !errors.length, errors.join(' | '));
+  page.off('pageerror', note);
+}
+mahjong.damaged = (g) => ({ 'a face that does not exist': { ...g, faces: g.faces.map((f, i) => (i ? f : 99)) }, 'an empty face': { ...g, faces: g.faces.map((f, i) => (i ? f : null)) }, 'bad history': { ...g, history: [5, null] }, 'half a stage number': { ...g, s: 1.5 } });
+solitaire.damaged = (g) => ({ 'undo is not a list': { ...g, undo: 7 }, 'a broken undo board': { ...g, undo: [{ tab: 3 }] }, 'no foundations': { ...g, found: [], tab: g.tab }, 'a card that does not exist': { ...g, stock: [99, ...g.stock.slice(1)] }, 'the same card twice': { ...g, stock: [g.stock[1], ...g.stock.slice(1)] }, 'half a stage number': { ...g, s: 1.5 } });
+
+export async function mahjongGuards(page, ctx) {
+  const { check } = ctx, K = mahjong;
+  await campaignGuards(page, ctx, K);
+  // a free win, leaving and coming back before its pop-up
+  const g = { ...K.free() }, take = MJ.dealWithOrder(MJ.build(MJ.layoutById('garden')), 5).order;
+  for (const [a, b] of take.slice(0, -1)) { g.history.push([a, b, g.faces[a], g.faces[b]]); g.faces[a] = g.faces[b] = -1; }
+  await open(page, K, { current: g }); await page.click('[data-go=resume]'); await sleep(page, 300);
+  await page.evaluate((pair) => {
+    for (const i of pair) { const e = document.querySelector(`#board .mt[data-i="${i}"]`), r = e.getBoundingClientRect(), at = { bubbles: true, clientX: r.x + 9, clientY: r.y + 9, pointerId: 1 }; for (const t of ['pointerdown', 'pointerup', 'click']) e.dispatchEvent(new (t === 'click' ? MouseEvent : PointerEvent)(t, at)); }
+    document.querySelector('#screen-game [data-go=menu]').click(); document.querySelector('[data-go=resume]').click();
+  }, take.at(-1));
+  await sleep(page, 900);
+  const s = await read(page, K.key);
+  check('mahjong: a free win counts once', s.stats.won === K.stats.won + 1, `${s.stats.won - K.stats.won} wins`);
+  // a hint still glowing when a smaller board opens
+  const errors = [], note = (e) => errors.push(e.message); page.on('pageerror', note);
+  await open(page, K, { campaign: won(1), stage: K.stage(0, 0), current: { ...K.free() } });
+  await page.click('[data-go=resume]'); await sleep(page, 300);
+  await page.evaluate(() => { const q = Math.random; Math.random = () => 0.999; for (let i = 0; i < 1; i++) document.querySelector('[data-tool=hint]').click(); Math.random = q; document.querySelector('#screen-game [data-go=menu]').click(); document.querySelector('[data-go=campaign]').click(); });
+  await sleep(page, 1900); page.off('pageerror', note);
+  check('mahjong: a hint left glowing does no harm on the next board', !errors.length, errors[0]);
+  // the stuck pop-up waits for another pop-up to close
+  await playing(page, K, K.nearly(0, 3)); await open(page, K, { campaign: won(9), stage: K.stuck(0, 9) });
+  await campaign(page); await page.click('[data-tool=new]'); await sleep(page, 900); await page.click('[data-act=close]');
+  await page.waitForTimeout(1200);
+  check('mahjong: no more moves still shows after another pop-up', (await page.locator('#modal:visible h2').textContent().catch(() => '')) === 'No more moves');
+}
+export async function solitaireGuards(page, ctx) {
+  const { check } = ctx, K = solitaire, g = K.stage(2, 9);
+  await campaignGuards(page, ctx, K);
+  // last trip, a dead deck, and one useful move: 6 of hearts onto the 7 of clubs frees the 7 of spades
+  const tops = [[6, 18], [45], [48], [9], [50], [11], [41]], used = new Set([0, 1, 2, 3, 4, 5, 25, ...tops.flat()]);
+  const rest = Array.from({ length: 52 }, (_, i) => i).filter((c) => !used.has(c));
+  const tab = tops.map((t, i) => [...(i === 6 ? rest.slice(6) : [rest[i]]), ...t]);
+  await playing(page, K, { ...g, trip: 3, stock: [], waste: [25], found: [[0, 1, 2, 3, 4, 5], [], [], []], tab, hid: tab.map((t, i) => t.length - tops[i].length), moves: 60 });
+  await page.click('[data-tool=hint]');
+  const lit = await page.locator('#board .hint').evaluateAll((l) => l.map((e) => e.dataset.id || e.dataset.slot));
+  check('solitaire: on the last trip a hint shows the useful move, not the spent deck', same([...lit].sort(), ['18', '45']), lit.join());
+  // the move counter stops at nothing while the board finishes itself
+  const end = K.nearly(3, 9); end.waste = []; end.tab = [[11, 12].reverse(), [25], [38], [51], [], [], []]; end.found[1] = end.found[1].slice(0, 11); end.tab[1] = [25, 24];
+  await open(page, K, { campaign: won(39), stage: { ...end, moves: end.moveLimit - 1 } });
+  await page.evaluate(() => { window.low = []; new MutationObserver(() => window.low.push(document.querySelector('#sol-draw')?.textContent)).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+  await campaign(page); await modal(page);
+  const low = await page.evaluate(() => window.low.filter((t) => t?.startsWith('-')));
+  check('solitaire: moves left never goes below zero', !low.length, low[0]);
+}
+/** A free game must not hide a stage in play */
+export async function hubStageFirst(page, { check }) {
+  await openHub(page, (K) => ({ campaign: won(18), stage: K.stage(1, 8), current: K === mahjong ? { ...K.free(), history: [[0, 1, 1, 1]] } : { ...K.free(), moves: 9 } }));
+  for (const K of Object.values(GAMES)) { const t = await page.locator(`a[href="${K.path.slice(1)}"] small`).textContent(); check(`hub: ${K.game} stage shows even with a free game under way`, t.includes('Campaign: '), t); }
+}

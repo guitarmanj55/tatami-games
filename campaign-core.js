@@ -61,5 +61,19 @@
     return { r, s, boss, rules: boss ? REALMS[game][r].rules : [], v, seed: seeds[v], ...rest, ...(limits ? { moveLimit: limits[v] } : {}) };
   }
 
-  global.Campaign = { STAGES, BOSS, REALMS, RULES, stageId, realmOpen, stageOpen, next, starsIn, starsTotal, mahjongStars, solitaireStars, payout, record, spec };
+  /* ---------- Trusting a save ---------- */
+  const count = n => Number.isInteger(n) && n >= 0;
+  // Keeps the stages that make sense, so one damaged entry can't shut the map
+  function clean(cleared) {
+    const out = {};
+    for (const [id, c] of Object.entries(cleared && typeof cleared === 'object' ? cleared : {})) {
+      if (!/^[0-4]-[0-9]$/.test(id) || !c || !(c.stars >= 1)) continue;
+      out[id] = { stars: Math.min(3, Math.floor(c.stars)), best: Number.isFinite(c.best) ? c.best : 0, clears: count(c.clears) && c.clears ? c.clears : 1 };
+    }
+    return out;
+  }
+  // The part of a stage in play both games share; each game checks its own board
+  const validStage = (game, g) => !!g && count(g.r) && count(g.s) && g.r < REALMS[game].length && g.s <= BOSS && count(g.v) && Number.isFinite(g.elapsed) && count(g.hints) && count(g.undos);
+
+  global.Campaign = { clean, validStage, STAGES, BOSS, REALMS, RULES, stageId, realmOpen, stageOpen, next, starsIn, starsTotal, mahjongStars, solitaireStars, payout, record, spec };
 })(typeof window !== 'undefined' ? window : globalThis);

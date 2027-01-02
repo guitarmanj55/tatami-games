@@ -63,7 +63,8 @@ return function create(opts) {
   /* ---------- Starting a stage ---------- */
   function begin(r, s) {
     const go = () => { closeModal(); opts.start(specOf(r, s)); }, c = opts.current();
-    if (!c || playing(r, s)) return go();
+    if (!c) return go();
+    if (playing(r, s)) return confirmModal('Start this stage again?', 'Your game there will be lost.', 'Start again', go, true);
     confirmModal(`Leave ${c.s === C.BOSS ? REALMS[c.r].boss : `stage ${c.s + 1}`}?`, `Your game there, in ${REALMS[c.r].name}, will be lost.`, 'Leave and start', go, true);
   }
   function stageModal(r, s) {

@@ -7,7 +7,7 @@
 import { runPhoneCheck } from '../../e2e-kit/run.mjs';
 import { fileURLToPath } from 'node:url';
 import '../solitaire-core.js';
-import { campaignFlow, campaignScreens, GAMES, hubCampaign, hubStages, mahjongBosses, solitaireBosses } from './campaign-e2e.mjs';
+import { campaignFlow, campaignScreens, GAMES, hubCampaign, hubStageFirst, hubStages, mahjongBosses, mahjongGuards, solitaireBosses, solitaireGuards } from './campaign-e2e.mjs';
 
 const appDir = fileURLToPath(new URL('..', import.meta.url));
 const go = (name) => (page) => page.locator(`[data-go="${name}"]:visible`).first().click();
@@ -271,9 +271,10 @@ const mahjongCampaign = (page, ctx) => campaignFlow(page, ctx, GAMES.mahjong);
 
 let failed = 0;
 const only = process.argv[2];
-const pages = [['tatami-games', '/', hubCampaign], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry],
+const pages = [['tatami-games', '/', async (page, ctx) => { await hubCampaign(page, ctx); await hubStageFirst(page, ctx); }], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry],
   ['tatami-mahjong-map', '/mahjong.html', mahjongCampaign], ['tatami-mahjong-stages', '/mahjong.html', mahjongBosses],
-  ['tatami-solitaire-map', '/solitaire.html', solitaireCampaign], ['tatami-solitaire-stages', '/solitaire.html', solitaireBosses]];
+  ['tatami-solitaire-map', '/solitaire.html', solitaireCampaign], ['tatami-solitaire-stages', '/solitaire.html', solitaireBosses],
+  ['tatami-mahjong-guards', '/mahjong.html', mahjongGuards], ['tatami-solitaire-guards', '/solitaire.html', solitaireGuards]];
 if (only && !pages.some(([name]) => name === only)) throw new Error(`unknown page ${only}`);
 for (const [i, [name, path, back]] of pages.entries()) {
   if (only && name !== only) continue;

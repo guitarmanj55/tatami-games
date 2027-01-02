@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 const { $, SOL_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, show, activeScreen, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti, shuffle } = Common;
-const { deal, seededDeck, canTurn, turn, legal, play, finished, outOfMoves, stuck } = Solitaire;
+const { deal, seededDeck, canTurn, turn, legal, play, finished, outOfMoves, stuck, nextStep, validBoard } = Solitaire;
 
 /* ---------- Cards ---------- */
 // A card is 0..51: suit = c / 13 (spades, hearts, diamonds, clubs), rank = c % 13 + 1.
@@ -25,11 +25,11 @@ function persist() {
   if (inStage()) G.undo = history.slice(-KEEP_UNDOS).map(h => JSON.parse(h));
   writeJSON(SOL_KEY, S);
 }
-const validGame = g => g && Array.isArray(g.tab) && g.tab.length === 7 && Array.isArray(g.found) && Array.isArray(g.hid) && [g.stock, g.waste, ...g.found, ...g.tab].reduce((n, p) => n + (p || []).length, 0) === 52;
-if (!validGame(S.current)) S.current = null;
+if (!validBoard(S.current)) S.current = null;
 // The free game and the campaign stage are saved side by side, so starting one never touches the other
-if (!S.campaign || typeof S.campaign !== 'object') S.campaign = {};
-if (!validGame(S.stage) || !Campaign.REALMS.solitaire[S.stage.r] || !(S.stage.s >= 0 && S.stage.s <= Campaign.BOSS)) S.stage = null;
+S.campaign = Campaign.clean(S.campaign);
+if (!validBoard(S.stage) || !Campaign.validStage('solitaire', S.stage)) S.stage = null;
+else S.stage.undo = Array.isArray(S.stage.undo) ? S.stage.undo.filter(validBoard) : [];
 
 function newDeal(draw) {
   // a few shuffles have no first move at all; skip those
@@ -141,7 +141,8 @@ function layout(opts = {}) {
 function renderStats() {
   $('#sol-time').textContent = '⏱ ' + fmtTime(G.elapsed);
   $('#sol-moves').textContent = G.moves + (G.moves === 1 ? ' move' : ' moves');
-  $('#sol-draw').textContent = G.maxTrips ? `Trip ${G.trip} of ${G.maxTrips}` : G.moveLimit ? `${G.moveLimit - G.moves} move${G.moveLimit - G.moves === 1 ? '' : 's'} left` : 'Draw ' + G.draw;
+  const movesLeft = Math.max(0, G.moveLimit - G.moves); // finishing by itself may run past the limit
+  $('#sol-draw').textContent = G.maxTrips ? `Trip ${G.trip} of ${G.maxTrips}` : G.moveLimit ? `${movesLeft} move${movesLeft === 1 ? '' : 's'} left` : 'Draw ' + G.draw;
   $('span', slotEl.stock).textContent = G.maxTrips && !canTurn(G) ? '×' : '↻';
   $('[data-tool="auto"]').classList.toggle('ready', canAutoFinish());
   const left = undosLeft();
@@ -270,9 +271,10 @@ function autoFinish() {
 function hint() {
   if (rule('noHints')) return;
   if (outOfMoves(G) || stuck(G)) return showStuck();
-  if (inStage()) { G.hints++; persist(); }
+  if (finished(G)) return; // about to play itself out
   const tops = [...G.tab.map((col, t) => col.length ? { pile: 'tab', col: t, idx: col.length - 1 } : null), G.waste.length ? { pile: 'waste', idx: G.waste.length - 1 } : null].filter(Boolean);
   const show = (ids, target) => {
+    if (inStage()) { G.hints++; persist(); } // only a hint that shows something counts
     ids.forEach(c => cardEl[c].classList.add('hint'));
     if (target) target.classList.add('hint');
     setTimeout(() => { ids.forEach(c => cardEl[c].classList.remove('hint')); if (target) target.classList.remove('hint'); }, 1400);
@@ -291,7 +293,10 @@ function hint() {
     const to = [0, 1, 2, 3, 4, 5, 6].find(d => canMove(loc, { pile: 'tab', col: d }, ids));
     if (to !== undefined) return show(ids, topEl(to));
   }
-  if (G.stock.length || G.waste.length) return show([], G.stock.length ? cardEl[G.stock[G.stock.length - 1]] : slotEl.stock);
+  // With trips running out, turning the deck can bury a card for good: look for a way on the board first
+  const way = G.maxTrips || !canTurn(G) ? nextStep(G) : null;
+  if (way) { const ids = pickable(way.from); return show(ids, way.to.pile === 'tab' ? topEl(way.to.col) : G.found[suit(ids[0])].length ? cardEl[G.found[suit(ids[0])].slice(-1)[0]] : slotEl.found[suit(ids[0])]); }
+  if (canTurn(G)) return show([], G.stock.length ? cardEl[G.stock[G.stock.length - 1]] : slotEl.stock);
   toast('Try moving cards between columns');
 }
 
@@ -453,7 +458,7 @@ document.addEventListener('click', e => {
     case 'stats': sfx.tap(); return statsModal();
     case 'campaign': return sfx.tap();
   }
-  if (busy || !live()) return;
+  if (busy || !live() || allHome()) return;
   switch (t.dataset.tool) {
     case 'undo': undo(); break;
     case 'hint': sfx.tap(); hint(); break;

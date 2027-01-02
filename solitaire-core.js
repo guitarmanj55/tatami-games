@@ -64,9 +64,15 @@
 
   // Getting somewhere means turning over a hidden card or playing one from the deck; a win needs both to run out.
   // Tries every way of moving the face-up cards about, and is only true when none of them leads to either.
-  function stuck(g) {
-    const deck = deckCards(g);
-    if (!deck.length && g.hid.every(h => h === 0)) return false; // all face up: the game finishes itself
+  const stuck = g => !route(g, deckCards(g));
+  // The first move of the shortest way to get somewhere without turning the deck: { from, to }, or null
+  function nextStep(g) {
+    const way = route(g, g.waste.slice(-1));
+    return way && way.from ? way : null;
+  }
+  // null when nothing leads anywhere, else the first move on the way ({} when there is a way but no move to name)
+  function route(g, deck) {
+    if (!deck.length && g.hid.every(h => h === 0)) return {}; // all face up: the game finishes itself
     const start = { found: g.found.map(f => f.length), cols: g.tab.map((c, i) => ({ hidden: g.hid[i] > 0, up: c.slice(g.hid[i]) })) };
     const key = s => s.found.join() + '/' + s.cols.map(c => (c.hidden ? 'h' : '') + c.up.join()).sort().join('/');
     const seen = new Set([key(start)]), queue = [start];
@@ -78,9 +84,11 @@
         const top = col.up[col.up.length - 1];
         return red(top) !== red(c) && rank(top) === rank(c) + 1;
       };
-      if (deck.some(c => home(c) || s.cols.some(col => fits(c, col)))) return false;
-      const next = (found, change) => {
-        const n = { found, cols: s.cols.map((c, i) => (change[i] ? { hidden: c.hidden, up: change[i] } : c)) }, k = key(n);
+      const use = deck.find(c => home(c) || s.cols.some(col => fits(c, col)));
+      if (use !== undefined) return s.first || { from: { pile: 'waste', idx: g.waste.length - 1 }, to: home(use) ? { pile: 'found' } : { pile: 'tab', col: s.cols.findIndex(col => fits(use, col)) } };
+      const at = (col, i) => ({ pile: 'tab', col, idx: g.hid[col] + i }); // only right on the board as it stands, which is all `first` needs
+      const next = (found, change, step) => {
+        const n = { first: s.first || step, found, cols: s.cols.map((c, i) => (change[i] ? { hidden: c.hidden, up: change[i] } : c)) }, k = key(n);
         if (!seen.has(k)) { seen.add(k); queue.push(n); }
       };
       const foundWith = (f, d) => s.found.map((n, i) => (i === f ? n + d : n));
@@ -89,25 +97,38 @@
         if (!up.length) continue;
         const last = up[up.length - 1];
         if (home(last)) {
-          if (hidden && up.length === 1) return false;
-          next(foundWith(suit(last), 1), { [a]: up.slice(0, -1) });
+          const step = { from: at(a, up.length - 1), to: { pile: 'found' } };
+          if (hidden && up.length === 1) return s.first || step;
+          next(foundWith(suit(last), 1), { [a]: up.slice(0, -1) }, step);
         }
         for (let i = 0; i < up.length; i++) for (let b = 0; b < 7; b++) {
           if (b === a || !fits(up[i], s.cols[b])) continue;
-          if (i === 0 && hidden) return false;
+          const step = { from: at(a, i), to: { pile: 'tab', col: b } };
+          if (i === 0 && hidden) return s.first || step;
           if (i === 0 && !s.cols[b].up.length) continue; // a whole column into an empty one changes nothing
-          next(s.found, { [a]: up.slice(0, i), [b]: [...s.cols[b].up, ...up.slice(i)] });
+          next(s.found, { [a]: up.slice(0, i), [b]: [...s.cols[b].up, ...up.slice(i)] }, step);
         }
       }
       for (let f = 0; f < 4; f++) {
         if (!s.found[f]) continue;
         const c = f * 13 + s.found[f] - 1;
-        for (let b = 0; b < 7; b++) if (fits(c, s.cols[b])) next(foundWith(f, -1), { [b]: [...s.cols[b].up, c] });
+        for (let b = 0; b < 7; b++) if (fits(c, s.cols[b])) next(foundWith(f, -1), { [b]: [...s.cols[b].up, c] }, { from: { pile: 'found', col: f, idx: s.found[f] - 1 }, to: { pile: 'tab', col: b } });
       }
-      if (queue.length > MAX_BOARDS) return false;
+      if (queue.length > MAX_BOARDS) return {};
     }
-    return true;
+    return null;
   }
 
-  global.Solitaire = { deal, seededDeck, canTurn, turn, legal, play, finished, outOfMoves, deckCards, stuck };
+  // A board out of a save, before it is trusted: every card once, and each pile in a shape the game can draw
+  function validBoard(g) {
+    if (!g || typeof g !== 'object') return false;
+    const piles = (p, n) => Array.isArray(p) && p.length === n && p.every(Array.isArray);
+    if (!Array.isArray(g.stock) || !Array.isArray(g.waste) || !piles(g.found, 4) || !piles(g.tab, 7) || !Array.isArray(g.hid) || g.hid.length !== 7) return false;
+    const cards = [...g.stock, ...g.waste, ...g.found.flat(), ...g.tab.flat()];
+    return cards.length === 52 && new Set(cards).size === 52 && cards.every(c => Number.isInteger(c) && c >= 0 && c < 52)
+      && g.found.every((f, s) => f.every((c, k) => c === s * 13 + k))
+      && g.hid.every((h, t) => Number.isInteger(h) && h >= 0 && h <= Math.max(0, g.tab[t].length - 1)) && Number.isFinite(g.moves);
+  }
+
+  global.Solitaire = { deal, seededDeck, canTurn, turn, legal, play, finished, outOfMoves, deckCards, stuck, nextStep, validBoard };
 })(typeof window !== 'undefined' ? window : globalThis);

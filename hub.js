@@ -8,10 +8,14 @@ const PETALS = '<div class="petals">' + Array.from({ length: 12 }, () =>
 const questStars = p => Object.values(p.quest || {}).reduce((a, q) => a + (q.stars || 0), 0);
 const winsText = st => st && st.won ? `${st.won} win${st.won > 1 ? 's' : ''}${st.bestStreak > 1 ? ` · best streak ${st.bestStreak}` : ''}` : 'Not won yet';
 
-// A game's line once its campaign is under way: the stage in play, else the stars so far
-function campaignLine(game, save) {
-  const g = save.stage, R = g && Campaign.REALMS[game][g.r], stars = Campaign.starsTotal(save.campaign || {});
-  if (R) return `Campaign: ${R.name}, ${g.s === Campaign.BOSS ? 'boss' : 'stage ' + (g.s + 1)}`;
+// A game's line: the campaign stage in play comes first, then a free game, then the stars so far
+const stageOf = (game, save) => (Campaign.validStage(game, save.stage) ? save.stage : null);
+function stageLine(game, save) {
+  const g = stageOf(game, save);
+  return g ? `Campaign: ${Campaign.REALMS[game][g.r].name}, ${g.s === Campaign.BOSS ? 'boss' : 'stage ' + (g.s + 1)}` : '';
+}
+function starLine(save) {
+  const stars = Campaign.starsTotal(Campaign.clean(save.campaign));
   return stars ? `★ ${stars} of 150 campaign stars` : '';
 }
 
@@ -21,10 +25,10 @@ function render() {
   const games = [
     { href: 'sudoku.html', seal: '数', name: 'Sudoku Quest', jp: '数独', live: !!p.current,
       info: p.current ? 'Puzzle in progress · ' + fmtTime(p.current.elapsed) : `${sStats.solved || 0} solved · ⭐ ${questStars(p)} quest stars` },
-    { href: 'solitaire.html', seal: '札', name: 'Solitaire', jp: '一人札', live: !!(sol.current && sol.current.moves) || !!sol.stage,
-      info: sol.current && sol.current.moves ? `Deal in progress · Draw ${sol.current.draw} · ${sol.current.moves} moves` : campaignLine('solitaire', sol) || 'Klondike · ' + winsText(sol.stats) },
-    { href: 'mahjong.html', seal: '牌', name: 'Mahjong', jp: '麻雀', live: !!(mj.current && mj.current.history && mj.current.history.length) || !!mj.stage,
-      info: mj.current && mj.current.history && mj.current.history.length ? `Board in progress · ${mj.current.faces.filter(f => f >= 0).length} tiles left` : campaignLine('mahjong', mj) || 'Tile matching · ' + winsText(mj.stats) },
+    { href: 'solitaire.html', seal: '札', name: 'Solitaire', jp: '一人札', live: !!(sol.current && sol.current.moves) || !!stageOf('solitaire', sol),
+      info: stageLine('solitaire', sol) || (sol.current && sol.current.moves ? `Deal in progress · Draw ${sol.current.draw} · ${sol.current.moves} moves` : starLine(sol) || 'Klondike · ' + winsText(sol.stats)) },
+    { href: 'mahjong.html', seal: '牌', name: 'Mahjong', jp: '麻雀', live: !!(mj.current && mj.current.history && mj.current.history.length) || !!stageOf('mahjong', mj),
+      info: stageLine('mahjong', mj) || (mj.current && mj.current.history && mj.current.history.length ? `Board in progress · ${mj.current.faces.filter(f => f >= 0).length} tiles left` : starLine(mj) || 'Tile matching · ' + winsText(mj.stats)) },
   ];
   $('#screen-home').innerHTML = `
     ${PETALS}
