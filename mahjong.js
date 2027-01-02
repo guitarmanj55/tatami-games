@@ -84,13 +84,16 @@ const board = $('#board');
 
 /* ---------- Campaign ---------- */
 // The tile each stage turns over to: dots, bamboo and so on, a different one for every stage of a realm
-const stageTile = (r, s) => [0, 27, 13, 31, 22, 5, 34, 18, 32][(s + r * 2) % 9] + (r % 2 && s % 3 === 0 ? 1 : 0);
+const STAGE_TILES = [
+  [0, 27, 13, 31, 22, 5, 34, 18, 32], [1, 28, 14, 19, 38, 6, 32, 9, 24], [2, 35, 15, 31, 20, 29, 7, 16, 39],
+  [3, 30, 23, 17, 36, 8, 32, 11, 21], [4, 40, 12, 26, 31, 0, 27, 37, 32],
+];
 const camp = CampaignUI({
   game: 'mahjong',
   cleared: () => S.campaign,
   current: () => S.stage,
   setCleared: c => { S.campaign = c; S.stage = null; G = null; persist(); },
-  face: (r, s) => `<span class="mt-face">${faceHTML(stageTile(r, s))}</span>`,
+  face: (r, s) => `<span class="mt-face">${faceHTML(STAGE_TILES[r][s])}</span>`,
   describe: sp => `${layoutById(sp.layout).name}, ${BOARDS[sp.layout].tiles.length} tiles`,
   start: startStage,
   resume: () => openGame(S.stage, false),

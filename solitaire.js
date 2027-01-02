@@ -1,7 +1,7 @@
 'use strict';
 (() => {
-const { $, SOL_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti, shuffle } = Common;
-const { deal, canTurn, turn, legal, play, finished, stuck } = Solitaire;
+const { $, SOL_KEY, readJSON, writeJSON, profile, award, applyTheme, sfx, ICON, fmtTime, show, activeScreen, modal, closeModal, modalOpen, confirmModal, toast, topbar, goHub, winModal, stuckModal, confetti, shuffle } = Common;
+const { deal, seededDeck, canTurn, turn, legal, play, finished, outOfMoves, stuck } = Solitaire;
 
 /* ---------- Cards ---------- */
 // A card is 0..51: suit = c / 13 (spades, hearts, diamonds, clubs), rank = c % 13 + 1.
@@ -15,22 +15,38 @@ const FAST = 300, FAST_GOLD = 10;
 
 /* ---------- Save ---------- */
 function load() {
-  const d = { draw: 1, stats: { played: 0, won: 0, streak: 0, bestStreak: 0, time: 0, best: {} }, current: null };
+  const d = { draw: 1, stats: { played: 0, won: 0, streak: 0, bestStreak: 0, time: 0, best: {} }, current: null, campaign: {}, stage: null };
   const s = readJSON(SOL_KEY);
   return s ? { ...d, ...s, stats: { ...d.stats, ...s.stats } } : d;
 }
 const S = load();
-const persist = () => writeJSON(SOL_KEY, S);
+const KEEP_UNDOS = 5; // how many moves back a stage can still go after the app has been closed
+function persist() {
+  if (inStage()) G.undo = history.slice(-KEEP_UNDOS).map(h => JSON.parse(h));
+  writeJSON(SOL_KEY, S);
+}
+const validGame = g => g && Array.isArray(g.tab) && g.tab.length === 7 && Array.isArray(g.found) && Array.isArray(g.hid) && [g.stock, g.waste, ...g.found, ...g.tab].reduce((n, p) => n + (p || []).length, 0) === 52;
+if (!validGame(S.current)) S.current = null;
+// The free game and the campaign stage are saved side by side, so starting one never touches the other
+if (!S.campaign || typeof S.campaign !== 'object') S.campaign = {};
+if (!validGame(S.stage) || !Campaign.REALMS.solitaire[S.stage.r] || !(S.stage.s >= 0 && S.stage.s <= Campaign.BOSS)) S.stage = null;
 
 function newDeal(draw) {
   // a few shuffles have no first move at all; skip those
   for (;;) { const g = deal(shuffle(Array.from({ length: 52 }, (_, i) => i)), draw); if (!stuck(g)) return g; }
 }
-let G = null, history = [], busy = false;
+let G = null, history = [], busy = false; // G is the game on screen: S.current or S.stage
+const live = () => !!G && (G === S.current || G === S.stage);
+const inStage = () => !!G && G === S.stage;
+const rule = k => inStage() && camp.rulesOf(G).includes(k);
+const UNDOS = 3; // for the boss that limits them
+const undosLeft = () => (rule('undo3') ? Math.max(0, UNDOS - G.undos) : Infinity);
 
 /* ---------- Screen ---------- */
-$('#app').innerHTML = `<section id="screen-game" class="screen active sol-screen">
-  ${topbar('Solitaire', '', `<div class="pill" style="color:var(--gold)" id="sol-gold"></div>`)}
+$('#app').innerHTML = `<section id="screen-menu" class="screen active"></section>
+<section id="screen-map" class="screen" data-game="solitaire"></section>
+<section id="screen-game" class="screen sol-screen">
+  <div id="sol-top"></div>
   <div class="play-stats"><span id="sol-time">0:00</span><span id="sol-moves">0 moves</span><span id="sol-draw"></span></div>
   <div class="sol-board" id="board"></div>
   <div class="tools four">
@@ -40,13 +56,38 @@ $('#app').innerHTML = `<section id="screen-game" class="screen active sol-screen
     <button class="tool" data-tool="new">${ICON.plus}<span>New deal</span></button>
   </div></section>`;
 const board = $('#board');
+const faceHTML = c => `<div class="pc-face ${red(c) ? 'red' : ''}"><span class="pr">${RANKS[rank(c)]}</span><span class="ps">${SUITS[suit(c)]}</span><span class="pm ${COURT[rank(c)] ? 'court' : ''}">${COURT[rank(c)] || SUITS[suit(c)]}</span></div>`;
 board.innerHTML = '<div class="slot stock-slot" data-slot="stock"><span>↻</span></div>' +
   SUITS.map((s, i) => `<div class="slot found-slot ${i === 1 || i === 2 ? 'red' : ''}" data-slot="found" data-col="${i}"><span>${s}</span></div>`).join('') +
   Array.from({ length: 7 }, (_, i) => `<div class="slot tab-slot" data-slot="tab" data-col="${i}"><span>王</span></div>`).join('') +
   Array.from({ length: 52 }, (_, c) => `<div class="pc" data-id="${c}"><div class="pc-in">
-    <div class="pc-face ${red(c) ? 'red' : ''}"><span class="pr">${RANKS[rank(c)]}</span><span class="ps">${SUITS[suit(c)]}</span><span class="pm ${COURT[rank(c)] ? 'court' : ''}">${COURT[rank(c)] || SUITS[suit(c)]}</span></div>
+    ${faceHTML(c)}
     <div class="pc-back"></div></div></div>`).join('');
 const cardEl = Array.from(board.querySelectorAll('.pc'));
+
+/* ---------- Campaign and start menu ---------- */
+const camp = CampaignUI({
+  game: 'solitaire',
+  cleared: () => S.campaign,
+  current: () => S.stage,
+  setCleared: c => { S.campaign = c; S.stage = null; G = null; history = []; persist(); },
+  face: (r, s) => faceHTML((s * 5 + r * 7) % 13 + 13 * ((s + r) % 4)), // the card each stage turns over to
+  describe: sp => `Draw ${sp.draw}${sp.moveLimit ? `, ${sp.moveLimit} moves` : ''}`,
+  start: startStage,
+  resume: () => openGame(S.stage),
+});
+function renderMenu() {
+  const g = S.current;
+  $('#screen-menu').innerHTML = `${topbar('Solitaire', 'Build each suit from ace to king', `<div class="pill" style="color:var(--gold)">${ICON.coin}${profile().gold || 0}</div>`)}
+    <div class="menu-hero"><div class="menu-cards">${[0, 24, 45].map(c => `<div class="pc"><div class="pc-in">${faceHTML(c)}</div></div>`).join('')}</div></div>
+    ${camp.menuButton()}
+    ${g ? `<button class="big" data-go="resume"><span class="bi">▶️</span><span><b>Continue free game</b><small>Draw ${g.draw} · ${g.moves} moves · ${fmtTime(g.elapsed)}</small></span><span class="chev">›</span></button>` : ''}
+    <button class="big" data-go="free"><span class="bi">🎴</span><span><b>Free play</b><small>A random deal, draw 1 or draw 3</small></span><span class="chev">›</span></button>
+    <div class="mini-row two"><button data-go="rules">📖<span>How to play</span></button><button data-go="stats">📜<span>Records</span></button></div>`;
+}
+const openMenu = () => { G = null; history = []; renderMenu(); show('menu'); };
+function toMap() { const { r } = G; persist(); G = null; history = []; camp.openMap(r); }
+
 const slotEl = { stock: $('[data-slot="stock"]', board), found: [...board.querySelectorAll('[data-slot="found"]')], tab: [...board.querySelectorAll('[data-slot="tab"]')] };
 
 /* ---------- Layout ---------- */
@@ -100,10 +141,13 @@ function layout(opts = {}) {
 function renderStats() {
   $('#sol-time').textContent = '⏱ ' + fmtTime(G.elapsed);
   $('#sol-moves').textContent = G.moves + (G.moves === 1 ? ' move' : ' moves');
-  $('#sol-draw').textContent = 'Draw ' + G.draw;
-  $('#sol-gold').innerHTML = ICON.coin + (profile().gold || 0);
+  $('#sol-draw').textContent = G.maxTrips ? `Trip ${G.trip} of ${G.maxTrips}` : G.moveLimit ? `${G.moveLimit - G.moves} move${G.moveLimit - G.moves === 1 ? '' : 's'} left` : 'Draw ' + G.draw;
+  $('span', slotEl.stock).textContent = G.maxTrips && !canTurn(G) ? '×' : '↻';
   $('[data-tool="auto"]').classList.toggle('ready', canAutoFinish());
-  $('[data-tool="undo"]').disabled = !history.length;
+  const left = undosLeft();
+  $('[data-tool="undo"]').disabled = !history.length || !left;
+  $('[data-tool="undo"] span').textContent = Number.isFinite(left) ? `Undo ${left}` : 'Undo';
+  $('[data-tool="hint"]').disabled = rule('noHints');
 }
 
 /* ---------- Rules ---------- */
@@ -124,11 +168,17 @@ function pickable(loc) {
 }
 const canFound = c => G.found[suit(c)].length === rank(c) - 1;
 const canMove = (loc, to) => legal(G, loc, to);
-const snapshot = () => { history.push(JSON.stringify(G)); if (history.length > 200) history.shift(); };
+// A stage remembers only the board, so undoing never hands back the hints, undos or moves already used
+function snapshot() {
+  const { stock, waste, found, tab, hid, moves, trip } = G;
+  history.push(JSON.stringify(inStage() ? { stock, waste, found, tab, hid, moves, trip } : G));
+  if (history.length > 200) history.shift();
+}
 function touched() {
-  if (!G.counted) { G.counted = true; S.stats.played++; }
+  if (!inStage() && !G.counted) { G.counted = true; S.stats.played++; }
 }
 function doMove(loc, to) {
+  if (outOfMoves(G)) return layout();
   snapshot();
   const { flipped } = play(G, loc, to);
   touched();
@@ -137,7 +187,7 @@ function doMove(loc, to) {
   afterMove();
 }
 function drawStock() {
-  if (!canTurn(G)) return;
+  if (!canTurn(G) || outOfMoves(G)) { if (G.waste.length) sfx.error(); return; }
   snapshot();
   if (G.stock.length) sfx.card(); else sfx.flip();
   turn(G);
@@ -146,8 +196,14 @@ function drawStock() {
 }
 function afterMove() {
   persist(); layout();
-  if (G.found.every(f => f.length === 13)) return setTimeout(win, 350);
-  if (canAutoFinish()) return setTimeout(autoFinish, 450);
+  carryOn();
+}
+const allHome = () => G.found.every(f => f.length === 13);
+// What happens next by itself: the win, the finish once every card is face up, or the "no more moves" pop-up
+function carryOn() {
+  const game = G, later = (fn, ms) => setTimeout(() => { if (G === game) fn(); }, ms);
+  if (allHome()) return later(win, 350);
+  if (canAutoFinish()) return later(autoFinish, 450);
   checkStuck();
 }
 // Let the card land first, and wait for a drag or an open pop-up to finish
@@ -155,17 +211,22 @@ let stuckTimer;
 function checkStuck() {
   clearTimeout(stuckTimer);
   stuckTimer = setTimeout(() => {
-    if (!G || !S.current || busy) return;
+    if (!live() || busy) return;
     if (drag || modalOpen()) return checkStuck();
-    if (stuck(G)) showStuck();
+    if (outOfMoves(G) || stuck(G)) showStuck();
   }, 500);
 }
 function showStuck() {
   sfx.lose();
-  const btns = [['new', 'New deal']];
-  if (history.length) btns.unshift(['undo', 'Undo last move']);
+  const spent = outOfMoves(G), stage = inStage();
+  const btns = [stage ? ['map', 'Map'] : ['new', 'New deal']];
+  if (history.length && undosLeft() && !spent) btns.unshift(['undo', 'Undo last move']);
   if (G.deck) btns.unshift(['retry', 'Retry this deal']); // games saved before v12 don't know their deal
-  stuckModal('Nothing left on the board or in the deck can get you further.', btns, {
+  const text = spent ? `You've used all ${G.moveLimit} moves.`
+    : G.maxTrips && G.trip >= G.maxTrips ? 'No trips through the deck are left, and nothing on the board can move on.'
+    : 'Nothing left on the board or in the deck can get you further.';
+  stuckModal(text, btns, {
+    map: () => { closeModal(); toMap(); },
     retry: () => { closeModal(); retry(); },
     undo: () => { closeModal(); undo(); },
     new: () => { closeModal(); start(G.draw); },
@@ -190,13 +251,15 @@ function smartMove(loc) {
 function autoFinish() {
   if (!canAutoFinish()) return;
   busy = true;
+  const game = G;
   (function step() {
+    if (G !== game) { busy = false; return; } // gone back to the menu meanwhile
     let pick = -1;
     G.tab.forEach((col, t) => {
       const c = col[col.length - 1];
       if (col.length && canFound(c) && (pick < 0 || rank(c) < rank(G.tab[pick][G.tab[pick].length - 1]))) pick = t;
     });
-    if (pick < 0) { busy = false; persist(); layout(); if (G.found.every(f => f.length === 13)) setTimeout(win, 350); return; }
+    if (pick < 0) { busy = false; persist(); layout(); if (allHome()) carryOn(); return; }
     const c = G.tab[pick].pop();
     G.found[suit(c)].push(c); G.moves++;
     sfx.place(); layout();
@@ -205,7 +268,9 @@ function autoFinish() {
 }
 
 function hint() {
-  if (stuck(G)) return showStuck();
+  if (rule('noHints')) return;
+  if (outOfMoves(G) || stuck(G)) return showStuck();
+  if (inStage()) { G.hints++; persist(); }
   const tops = [...G.tab.map((col, t) => col.length ? { pile: 'tab', col: t, idx: col.length - 1 } : null), G.waste.length ? { pile: 'waste', idx: G.waste.length - 1 } : null].filter(Boolean);
   const show = (ids, target) => {
     ids.forEach(c => cardEl[c].classList.add('hint'));
@@ -231,9 +296,11 @@ function hint() {
 }
 
 function undo() {
-  if (busy || !history.length) return;
-  G = S.current = JSON.parse(history.pop());
-  G.moves++; sfx.tap(); persist(); layout();
+  if (busy || !history.length || !undosLeft() || allHome() || outOfMoves(G)) return;
+  const spent = G.moves;
+  Object.assign(G, JSON.parse(history.pop()));
+  if (inStage()) { G.moves = spent; G.undos++; } else G.moves++;
+  sfx.tap(); persist(); layout();
   checkStuck();
 }
 
@@ -283,8 +350,9 @@ function shake(ids) {
 
 /* ---------- Winning & new deals ---------- */
 function win() {
-  if (!G) return;
+  if (!live()) return;
   const g = G, st = S.stats, r = REWARD[g.draw];
+  if (inStage()) return camp.win(g, Campaign.solitaireStars(g.hints, g.undos), [[fmtTime(g.elapsed), 'Time'], [g.hints, 'Hints'], [g.undos, 'Undos']]);
   const fast = g.elapsed < FAST, gold = r.gold + (fast ? FAST_GOLD : 0);
   const key = 'd' + g.draw, newBest = !st.best[key] || g.elapsed < st.best[key];
   st.won++; st.streak++; st.bestStreak = Math.max(st.bestStreak, st.streak); st.time += g.elapsed;
@@ -297,25 +365,47 @@ function win() {
     icon: '🎴', title: 'Solved!', sub: `Klondike · Draw ${g.draw}`,
     stats: [[fmtTime(g.elapsed), newBest ? '🏁 New best' : 'Time'], [g.moves, 'Moves'], [st.streak, 'Win streak']],
     gold, xp: r.xp, levelUp, extra: fast ? `<div class="banner gold">⚡ Under ${FAST / 60} minutes: +${FAST_GOLD} bonus gold</div>` : '',
-    btns: `<button class="btn primary" data-act="again">New deal</button><button class="btn" data-act="hub">All games</button>`,
-    handlers: { again: () => { closeModal(); start(g.draw); }, hub: goHub },
+    btns: `<button class="btn primary" data-act="again">New deal</button><button class="btn" data-act="menu">Menu</button>`,
+    handlers: { again: () => { closeModal(); start(g.draw); }, menu: () => { closeModal(); openMenu(); } },
   });
 }
 function start(draw) {
   // walking away from a deal you'd started counts as a loss for the streak
-  if (G && G.counted && S.current) { S.stats.streak = 0; S.stats.time += G.elapsed; }
+  const old = S.current;
+  if (old && old.counted) { S.stats.streak = 0; S.stats.time += old.elapsed; }
   S.draw = draw;
-  layOut(newDeal(draw));
+  layOut(S.current = newDeal(draw));
+}
+function startStage({ r, s, v, seed, draw, moveLimit, rules }) {
+  const { counted, ...g } = deal(seededDeck(seed), draw);
+  layOut(S.stage = { ...g, r, s, v, hints: 0, undos: 0, undo: [], ...(moveLimit ? { moveLimit } : {}), ...(rules.includes('trips3') ? { maxTrips: 3 } : {}) });
 }
 // The same cards from the top. The streak survives, but dropping the retry for a new deal still ends it.
 function retry() {
+  if (inStage()) return camp.restart(G);
   S.stats.time += G.elapsed;
-  layOut({ ...deal(G.deck, G.draw), counted: G.counted });
+  layOut(S.current = { ...deal(G.deck, G.draw), counted: G.counted });
+}
+// Puts a game on screen: its title, tools and limits
+function showGame(g) {
+  G = g; history = (g.undo || []).map(b => JSON.stringify(b));
+  const stage = inStage(), rules = stage ? camp.rulesOf(g).map(k => Campaign.RULES[k].name).join(', ') : '';
+  $('#sol-top').innerHTML = stage ? topbar(camp.title(g), rules || `Draw ${g.draw}`, '', 'map')
+    : topbar('Solitaire', '', `<div class="pill" style="color:var(--gold)">${ICON.coin}${profile().gold || 0}</div>`, 'menu');
+  $('[data-tool="new"] span').textContent = stage ? 'Restart' : 'New deal';
+  show('game');
+  pileOf.fill(undefined);
+}
+function openGame(g) {
+  showGame(g);
+  cardEl.forEach(el => el.classList.add('instant'));
+  layout();
+  requestAnimationFrame(() => cardEl.forEach(el => el.classList.remove('instant')));
+  carryOn();
 }
 function layOut(g) {
-  G = S.current = g; history = [];
+  showGame(g);
   persist();
-  pileOf.fill(undefined);
   // gather everything on the stock, then deal out with a stagger
   M = metrics();
   cardEl.forEach(el => { el.classList.add('down', 'instant'); place(el, M.x(0), 0, 10); });
@@ -326,56 +416,63 @@ function layOut(g) {
 }
 function newDealModal() {
   const row = (d, t) => `<button class="diff-btn" data-act="deal" data-draw="${d}"><div><b>Draw ${d}</b><small>${t}</small></div><span>${ICON.coin}${REWARD[d].gold}${S.stats.best['d' + d] ? ' · best ' + fmtTime(S.stats.best['d' + d]) : ''}</span></button>`;
-  modal(`<h2>New deal</h2><p class="muted">${G && G.counted ? 'This deal will be abandoned and your win streak reset.' : 'Klondike solitaire. Build each suit from ace to king.'}</p>
+  modal(`<h2>New deal</h2><p class="muted">${S.current && S.current.counted ? 'Your free game will be abandoned and your win streak reset.' : 'Klondike solitaire. Build each suit from ace to king.'}</p>
     <div class="diff-list">${row(1, 'Turn one card at a time')}${row(3, 'Turn three, the classic challenge')}</div>
-    <div class="m-btns"><button class="btn" data-act="rules">How to play</button><button class="btn" data-act="close">Cancel</button></div>`, {
+    <div class="m-btns"><button class="btn" data-act="close">Cancel</button></div>`, {
     deal: el => { closeModal(); start(+el.dataset.draw); },
-    rules: rulesModal,
   });
+}
+function statsModal() {
+  const st = S.stats;
+  modal(`<h2>Records</h2>
+    <div class="stat-grid" style="margin-top:12px"><div class="stat"><b>${st.won}</b><small>Deals won</small></div><div class="stat"><b>${st.streak}</b><small>Streak</small></div><div class="stat"><b>${Math.round(st.time / 60)}</b><small>Minutes</small></div></div>
+    <div class="stat-grid two" style="margin-top:10px">${[1, 3].map(d => `<div class="stat"><b>${st.best['d' + d] ? fmtTime(st.best['d' + d]) : '–'}</b><small>Best, draw ${d}</small></div>`).join('')}</div>
+    ${camp.records()}
+    <div class="m-btns"><button class="btn primary" data-act="close">Done</button></div>`);
 }
 function rulesModal() {
   modal(`<h2>How to play</h2><div class="rules">
     <p>Move every card onto the four <b>foundations</b> at the top right, building each suit up from ace to king.</p>
     <p>In the columns, stack cards <b>down in alternating colours</b> (a red 6 on a black 7). Only a king can fill an empty column.</p>
     <p><b>Tap</b> a card to send it to the best spot, or <b>drag</b> it where you want. Tap the deck to turn cards; when it runs out, tap again to turn the pile back over.</p>
-    <p>Once every card is face up, the game finishes itself.</p></div>
+    <p>Once every card is face up, the game finishes itself.</p>
+    <p>The <b>campaign</b> has 50 stages that get harder. Each realm ends with a boss who changes one rule. Use no hints and five undos at most for three stars.</p></div>
     <div class="m-btns"><button class="btn primary" data-act="close">Got it</button></div>`);
 }
 
 /* ---------- Tools, timer, lifecycle ---------- */
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tool], [data-go]'); if (!t) return;
-  if (t.dataset.go === 'hub') { persist(); return goHub(); }
-  if (busy) return;
+  switch (t.dataset.go) {
+    case 'hub': persist(); return goHub();
+    case 'menu': sfx.tap(); persist(); return openMenu();
+    case 'map': sfx.tap(); return toMap();
+    case 'resume': sfx.tap(); return openGame(S.current);
+    case 'free': sfx.tap(); return newDealModal();
+    case 'rules': sfx.tap(); return rulesModal();
+    case 'stats': sfx.tap(); return statsModal();
+    case 'campaign': return sfx.tap();
+  }
+  if (busy || !live()) return;
   switch (t.dataset.tool) {
     case 'undo': undo(); break;
     case 'hint': sfx.tap(); hint(); break;
     case 'auto': if (canAutoFinish()) autoFinish(); else { sfx.tap(); toast('Turn every card face up first'); } break;
-    case 'new': sfx.tap(); newDealModal(); break;
+    case 'new': sfx.tap(); if (inStage()) confirmModal('Restart this stage?', 'The same cards are dealt again from the start.', 'Restart', retry, true); else newDealModal(); break;
   }
 });
 setInterval(() => {
-  if (!G || !G.moves || busy || modalOpen() || !S.current || document.visibilityState !== 'visible') return;
+  if (!live() || !G.moves || busy || modalOpen() || document.visibilityState !== 'visible') return;
   G.elapsed++; renderStats();
   if (G.elapsed % 5 === 0) persist();
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persist(); });
 window.addEventListener('pagehide', persist);
 let resizeTimer;
-window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { cardEl.forEach(el => el.classList.add('instant')); layout(); requestAnimationFrame(() => cardEl.forEach(el => el.classList.remove('instant'))); }, 80); });
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (!G || activeScreen() !== 'screen-game') return; cardEl.forEach(el => el.classList.add('instant')); layout(); requestAnimationFrame(() => cardEl.forEach(el => el.classList.remove('instant'))); }, 80); });
 
 /* ---------- Boot ---------- */
 applyTheme();
-const valid = g => g && Array.isArray(g.tab) && g.tab.length === 7 && [g.stock, g.waste, ...g.found, ...g.tab].reduce((n, p) => n + p.length, 0) === 52;
-if (valid(S.current)) {
-  G = S.current;
-  cardEl.forEach(el => el.classList.add('instant'));
-  layout();
-  requestAnimationFrame(() => cardEl.forEach(el => el.classList.remove('instant')));
-  checkStuck();
-} else {
-  S.current = null;
-  start(S.draw || 1);
-  if (!S.stats.played) setTimeout(rulesModal, 700);
-}
+renderMenu();
+if (!S.stats.played && !S.current && !S.stage && !Object.keys(S.campaign).length) setTimeout(() => { if (!modalOpen()) rulesModal(); }, 700);
 })();

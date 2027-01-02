@@ -195,3 +195,47 @@ export async function mahjongBosses(page, { check }) {
   await undo.click(); await sleep(page, 300);
   check('mahjong: undo turns tiles back down', (await page.locator('#board .mt.back:not(.gone)').count()) === hidden && (await leaks()) === 0);
 }
+
+/** Solitaire's own boss rules */
+export async function solitaireBosses(page, { check }) {
+  const K = solitaire, tool = (t) => page.locator(`[data-tool=${t}]`), undo = tool('undo'), stock = () => K.move(page);
+  const stage = async () => (await read(page, K.key)).stage;
+  await open(page, K, {});
+  check('solitaire: opens on the menu', (await page.locator('#screen-menu.active').count()) === 1);
+  await playing(page, K, K.stage(0, 9));
+  check('solitaire: the first boss puts hints away', await tool('hint').isDisabled());
+
+  // undo history and counts
+  const g = K.stage(1, 9);
+  await playing(page, K, g);
+  for (let i = 0; i < 4; i++) { await stock(); await sleep(page, 300); }
+  await page.reload({ waitUntil: 'load' }); await campaign(page); await sleep(page, 400);
+  check('solitaire: three undos to start with', (await undo.textContent()).trim() === 'Undo 3');
+  await undo.click(); await undo.click(); await sleep(page, 300);
+  const two = await stage();
+  check('solitaire: undo survives closing a stage', two.waste.length === 2 && two.stock.length === 22, `${two.waste.length} in the waste`);
+  check('solitaire: undo does not give back undos or moves', two.undos === 2 && two.moves === 4, JSON.stringify([two.undos, two.moves]));
+  await undo.click();
+  check('solitaire: three undos is three', await undo.isDisabled());
+  await playing(page, K, K.stage(1, 1));
+  await stock(); await sleep(page, 300); await tool('hint').click(); await undo.click(); await sleep(page, 300);
+  check('solitaire: undo does not give back a hint', (await stage()).hints === 1);
+
+  // trips
+  const trips = { ...K.stage(2, 9), trip: 3, stock: [], waste: K.stage(2, 9).stock };
+  await playing(page, K, trips);
+  check('solitaire: the trip shows', (await page.locator('#sol-draw').textContent()) === 'Trip 3 of 3');
+  const before = (await stage()).moves; await page.click('[data-slot="stock"]', { force: true }); await sleep(page, 300);
+  check('solitaire: a fourth trip is refused', (await stage()).moves === before && (await stage()).stock.length === 0);
+
+  // move limit
+  const limit = K.stage(3, 9);
+  await playing(page, K, { ...limit, moves: limit.moveLimit - 1 });
+  check('solitaire: moves left show', (await page.locator('#sol-draw').textContent()) === '1 moves left' || (await page.locator('#sol-draw').textContent()) === '1 move left');
+  await stock(); await stock(); await modal(page);
+  check('solitaire: the last move of the limit ends the game', (await page.locator('#modal').textContent()).includes(`You've used all ${limit.moveLimit} moves`) && (await stage()).moves === limit.moveLimit);
+  check('solitaire: no undo once the moves are gone', !(await page.locator('[data-act=undo]').count()) && (await page.locator('[data-act=map]').count()) === 1);
+  await page.click('[data-act=retry]'); await sleep(page, 900);
+  const again = await stage();
+  check('solitaire: retry deals the same stage with its limit', again.moves === 0 && again.moveLimit === limit.moveLimit && same(again.tab, limit.tab));
+}

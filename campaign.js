@@ -72,7 +72,7 @@ return function create(opts) {
     const best = rec ? `<p class="cbest"><span class="cstars">${starStr(rec.stars)}</span> Best time ${fmtTime(rec.best)}</p>` : '';
     const main = here ? '<button class="btn primary" data-act="resume">Continue</button><button class="btn" data-act="go">Start again</button>'
       : `<button class="btn primary" data-act="go">${rec ? 'Replay' : boss ? 'Face the boss' : 'Begin'}</button>`;
-    modal(`<span class="cseal big ${boss ? 'boss' : ''}">${boss ? R.bossSeal : R.seal}</span>
+    modal(`<span class="cseal xl ${boss ? 'boss' : ''}">${boss ? R.bossSeal : R.seal}</span>
       <h2>${boss ? R.boss : stageName(s)}</h2><p class="muted" style="margin-top:0">${R.name}</p>
       <p>${opts.describe(spec)}</p>${rules}${best}
       ${boss && !rec ? `<p class="muted">Double gold${r + 1 < REALMS.length ? `, and the way to ${REALMS[r + 1].name}` : ''}.</p>` : ''}
@@ -99,7 +99,7 @@ return function create(opts) {
     if (fresh && boss) extra = `<div class="banner gold">${next ? `${R.boss} is beaten. ${REALMS[next.r].name} is open.` : 'You have finished the campaign. Every realm is yours to replay.'}</div>`;
     const turned = fresh && !boss ? s : undefined;
     winModal({
-      icon: `<span class="cseal big ${boss ? 'boss' : ''}">${boss ? R.bossSeal : R.seal}</span>`,
+      icon: `<span class="cseal xl ${boss ? 'boss' : ''}">${boss ? R.bossSeal : R.seal}</span>`,
       title: boss ? `${R.boss} is beaten!` : 'Stage cleared!', sub: `${R.name}, ${boss ? 'boss' : `stage ${s + 1}`}`, stars, stats,
       gold: pay.gold, xp: pay.xp, levelUp, extra,
       btns: `${main}<button class="btn" data-act="map">Map</button>`,
@@ -122,6 +122,8 @@ return function create(opts) {
     const text = at ? `${R.name}, ${at.s === C.BOSS ? 'the boss' : `stage ${at.s + 1}`}` : `Every realm cleared, ★ ${C.starsTotal(cleared)} of 150`;
     return `<button class="big primary" data-go="campaign"><span class="bi cseal">${R.seal}</span><span><b>${cur ? 'Continue campaign' : 'Campaign'}</b><small>${text}</small></span><span class="chev">›</span></button>`;
   }
+  // The same version again, from the start
+  const restart = g => opts.start(C.spec(CampaignStages, game, g.r, g.s, g.v));
   const title = g => `${REALMS[g.r].name}, ${g.s === C.BOSS ? 'boss' : `stage ${g.s + 1}`}`;
 
   document.addEventListener('click', e => {
@@ -133,6 +135,6 @@ return function create(opts) {
   });
   // Two lines for a game's Records pop-up
   const records = () => `<div class="stat-grid two" style="margin-top:10px"><div class="stat"><b>${Object.keys(opts.cleared()).length} of 50</b><small>Stages cleared</small></div><div class="stat"><b>${C.starsTotal(opts.cleared())} of 150</b><small>Campaign stars</small></div></div>`;
-  return { openMap, menuButton, records, win, title, rulesOf: g => (g.s === C.BOSS ? REALMS[g.r].rules : []) };
+  return { openMap, menuButton, records, win, restart, title, rulesOf: g => (g.s === C.BOSS ? REALMS[g.r].rules : []) };
 };
 })();

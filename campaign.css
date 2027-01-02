@@ -6,7 +6,7 @@
   font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; font-weight: 800; font-size: 26px;
 }
 .cseal.boss { background: #b8261a; color: #fff4e6; border: 3px double #fff4e6; }
-.cseal.big { width: 72px; height: 72px; font-size: 40px; margin: 0 auto 10px; }
+.cseal.xl { width: 72px; height: 72px; font-size: 40px; margin: 0 auto 10px; }
 .big.primary .bi.cseal { font-size: 26px; color: inherit; border: 0; }
 .cwho { flex: 1; min-width: 0; text-align: left; }
 .cwho b { display: block; font-size: 17px; font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; }

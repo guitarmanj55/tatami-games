@@ -427,7 +427,7 @@ h1, h2, h3 { font-family: 'Shippori Mincho B1', 'Hiragino Mincho ProN', serif; l
 .banner { margin-top: 12px; padding: 10px; border-radius: 14px; font-weight: 700; font-size: 14px; background: color-mix(in srgb, var(--accent) 22%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
 .banner.gold { background: color-mix(in srgb, var(--gold) 16%, transparent); border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
 .diff-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; text-align: left; }
-.diff-btn { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--hue); }
+.diff-btn { text-align: left; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--hue); }
 .diff-btn b { display: block; font-size: 16px; }
 .diff-btn small { display: block; font-size: 12px; color: var(--muted); }
 .diff-btn span { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }

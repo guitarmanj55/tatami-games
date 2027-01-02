@@ -7,7 +7,7 @@
 import { runPhoneCheck } from '../../e2e-kit/run.mjs';
 import { fileURLToPath } from 'node:url';
 import '../solitaire-core.js';
-import { campaignFlow, campaignScreens, GAMES, mahjongBosses } from './campaign-e2e.mjs';
+import { campaignFlow, campaignScreens, GAMES, mahjongBosses, solitaireBosses } from './campaign-e2e.mjs';
 
 const appDir = fileURLToPath(new URL('..', import.meta.url));
 const go = (name) => (page) => page.locator(`[data-go="${name}"]:visible`).first().click();
@@ -61,7 +61,7 @@ const solitaireWon = async (page) => {
   await withSave(page, '/solitaire.html', SOLITAIRE, () => ({ draw: 1, stats: { played: 1 }, current: {
     draw: 1, stock: [], waste: [], found: suits.map((s) => Array.from({ length: 12 }, (_, r) => s * 13 + r)),
     tab: [...suits.map((s) => [s * 13 + 12]), [], [], []], hid: Array(7).fill(0), moves: 99, elapsed: 200, counted: true } }));
-  await page.click('[data-tool=auto]');
+  await go('resume')(page);
   await page.locator('#modal:visible').waitFor();
 };
 // A deal where sending one ace home leaves nothing else to do, found by trying shuffles.
@@ -81,12 +81,18 @@ function oneMoveDeal() {
 }
 const solitaireStuck = async (page) => {
   const { game, ace } = oneMoveDeal();
-  await withSave(page, '/solitaire.html', SOLITAIRE, () => ({ draw: 3, stats: { played: 1, streak: 3 }, current: game }));
+  await withSave(page, '/solitaire.html', SOLITAIRE, () => ({ draw: 3, stats: { played: 1, streak: 3 }, current: { ...game, moves: 1 } }));
+  await go('resume')(page);
   await page.locator(`.pc[data-id="${ace}"]`).click();
   await page.locator('#modal:visible').waitFor();
   return { game, ace };
 };
-const solitairePlaying = (page) => withSave(page, '/solitaire.html', SOLITAIRE, () => ({ stats: { played: 1 } }));
+const solitaireMenu = (page) => withSave(page, '/solitaire.html', SOLITAIRE, () => ({ stats: { played: 1 } }));
+const solitairePlaying = async (page) => {
+  await solitaireMenu(page);
+  await go('free')(page);
+  await page.click('[data-draw="1"]');
+};
 
 const mahjongMenu = (page) => withSave(page, '/mahjong.html', MAHJONG, () => ({ stats: { played: 1 } }));
 const mahjongPlaying = async (page) => {
@@ -180,12 +186,15 @@ const SCREENS = {
   'tatami-solitaire': [
     { name: 'playing', open: solitairePlaying, wait: 1500 },
     popup('new deal', async (page) => { await solitairePlaying(page); await page.click('[data-tool=new]'); }),
-    popup('how to play', async (page) => { await solitairePlaying(page); await page.click('[data-tool=new]'); await page.click('[data-act=rules]'); }),
+    { name: 'menu', open: solitaireMenu, locked: true },
+    popup('how to play', async (page) => { await solitaireMenu(page); await go('rules')(page); }),
     popup('no more moves', solitaireStuck),
     popup('won', solitaireWon),
   ],
+  'tatami-solitaire-map': campaignScreens(GAMES.solitaire, 'map'),
+  'tatami-solitaire-stages': campaignScreens(GAMES.solitaire, 'stages'),
   'tatami-mahjong': [
-    { name: 'menu', open: mahjongMenu },
+    { name: 'menu', open: mahjongMenu, locked: true },
     { name: 'playing', open: mahjongPlaying },
     popup('how to play', async (page) => { await mahjongMenu(page); await go('rules')(page); }),
     popup('records', async (page) => { await mahjongMenu(page); await go('stats')(page); }),
@@ -232,6 +241,7 @@ async function solitaireRetry(page, { check }) {
   await page.locator(`.pc[data-id="${ace}"]`).click();
   await page.locator('#modal:visible').waitFor();
   await page.reload({ waitUntil: 'load' });
+  await go('resume')(page);
   await page.locator('#modal:visible').waitFor({ timeout: 4000 }).catch(() => {});
   check('solitaire: pop-up is back after reopening a stuck game', !!(await popupOpen(page)));
   await page.click('[data-act=retry]');
@@ -256,12 +266,14 @@ async function tabUnit(page, { check }) {
   check('browser tab uses dvh', unit === '100dvh', unit);
 }
 
+const solitaireCampaign = (page, ctx) => campaignFlow(page, ctx, GAMES.solitaire);
 const mahjongCampaign = (page, ctx) => campaignFlow(page, ctx, GAMES.mahjong);
 
 let failed = 0;
 const only = process.argv[2];
 const pages = [['tatami-games', '/'], ['tatami-sudoku', '/sudoku.html', sudokuBackToHub], ['tatami-solitaire', '/solitaire.html', solitaireRetry], ['tatami-mahjong', '/mahjong.html', mahjongRetry],
-  ['tatami-mahjong-map', '/mahjong.html', mahjongCampaign], ['tatami-mahjong-stages', '/mahjong.html', mahjongBosses]];
+  ['tatami-mahjong-map', '/mahjong.html', mahjongCampaign], ['tatami-mahjong-stages', '/mahjong.html', mahjongBosses],
+  ['tatami-solitaire-map', '/solitaire.html', solitaireCampaign], ['tatami-solitaire-stages', '/solitaire.html', solitaireBosses]];
 if (only && !pages.some(([name]) => name === only)) throw new Error(`unknown page ${only}`);
 for (const [i, [name, path, back]] of pages.entries()) {
   if (only && name !== only) continue;
