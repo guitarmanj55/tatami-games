@@ -104,6 +104,7 @@ export function campaignScreens(K, part) {
     ...[0, 1, 2, 3, 4].map((r) => ({ name: `boss ${r + 1} playing`, locked: true, open: (page) => playing(page, K, K.stage(r, 9)) })),
     pop('boss stuck', async (page) => { await playing(page, K, K.stuck(4, 9)); await modal(page); }),
     pop('stage won', async (page) => { await playing(page, K, K.nearly(0, 0)); await K.finish(page); await modal(page); }),
+    pop('stage won again with one star', async (page) => { await playing(page, K, { ...K.nearly(0, 0), hints: 3 }, { campaign: won(1) }); await K.finish(page); await modal(page); }),
     pop('last boss won', async (page) => { await playing(page, K, K.nearly(4, 9)); await K.finish(page); await modal(page); }),
   ];
 }
@@ -310,12 +311,68 @@ export async function campaignGuards(page, { check }, K) {
   ok('no errors along the way', !errors.length, errors.join(' | '));
   page.off('pageerror', note);
 }
+/** Fewer than three stars, and replays. The help is really tapped, right up to each limit, and the pay is written out
+ *  rather than worked out with the game's own sums. */
+async function starWins(page, { check }, K) {
+  const text = (sel) => page.locator(sel).textContent();
+  let campaign = {};
+  for (const { s = 0, help, stars, saved = stars, gold, xp, clears } of K.starWins) {
+    const name = `${K.game}: ${s === 9 ? 'boss' : clears > 1 ? `replay ${clears - 1}` : 'first win'} with ${Object.entries(help).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' and ') || 'no help'}`;
+    if (s === 9) campaign = won(9);
+    await playing(page, K, K.lastMove(0, s), { campaign });
+    for (const [tool, n] of Object.entries(help)) await K.help(page, tool, n);
+    await K.playLast(page); await modal(page);
+    const shown = await page.locator('#modal .star.on').count(), xpShown = await text('#modal .rewards .xp'), goldShown = (await text('#modal .rewards .g')).trim();
+    check(`${name} shows ${stars} star${stars > 1 ? 's' : ''}`, shown === stars, `${shown}`);
+    const wallet = await read(page, PROFILE);
+    check(`${name} pays ${gold} gold and ${xp} XP`, goldShown === `+${gold}` && xpShown === `+${xp} XP` && wallet.gold === 100 + gold && wallet.xp === xp, `${goldShown}, ${xpShown}, wallet ${JSON.stringify(wallet)}`);
+    campaign = (await read(page, K.key)).campaign;
+    const rec = campaign[C.stageId(0, s)];
+    check(`${name} saves the best stars, ${saved}`, rec.stars === saved && rec.clears === clears, JSON.stringify(rec));
+    const main = await text('#modal .btn.primary'), want = s === 9 ? `Enter ${C.REALMS[K.game][1].name}` : clears > 1 ? 'Play again' : 'Next stage';
+    check(`${name} offers "${want}"`, main === want, main);
+    await page.click('[data-act=map]');
+    const lit = await text(`[data-stage="${s}"] .cstars b`);
+    check(`${name} leaves ${saved} on the map`, lit === '★'.repeat(saved), lit);
+  }
+}
+// One stage won again and again, then a boss. Every star pays once, and a replay adds a fifth of a star's gold.
+mahjong.starWins = [
+  { help: { hint: 3 }, stars: 1, gold: 5, xp: 15, clears: 1 },
+  { help: { hint: 1, shuffle: 1 }, stars: 2, gold: 6, xp: 23, clears: 2 },
+  { help: { shuffle: 3 }, stars: 1, saved: 2, gold: 1, xp: 15, clears: 3 },
+  { help: {}, stars: 3, gold: 6, xp: 30, clears: 4 },
+  { help: {}, stars: 3, gold: 1, xp: 30, clears: 5 },
+  { s: 9, help: { shuffle: 1 }, stars: 2, gold: 20, xp: 45, clears: 1 },
+];
+mahjong.lastMove = (r, s) => mahjong.nearly(r, s);
+mahjong.playLast = mahjong.finish;
+mahjong.help = async (page, tool, n) => { for (let i = 0; i < n; i++) { await page.click(`[data-tool=${tool}]`); await sleep(page, 200); } };
+solitaire.starWins = [
+  { help: { hint: 3 }, stars: 1, gold: 7, xp: 21, clears: 1 },
+  { help: { hint: 2, undo: 15 }, stars: 2, gold: 8, xp: 32, clears: 2 },
+  { help: { undo: 16 }, stars: 1, saved: 2, gold: 1, xp: 21, clears: 3 },
+  { help: { undo: 5 }, stars: 3, gold: 8, xp: 42, clears: 4 },
+  { help: {}, stars: 3, gold: 1, xp: 42, clears: 5 },
+  { s: 9, help: { undo: 6 }, stars: 2, gold: 28, xp: 63, clears: 1 },
+];
+// The queen is still in the deck, so there is a card to turn and take back
+solitaire.lastMove = (r, s) => ({ ...solitaire.nearly(r, s), stock: [11], waste: [] });
+solitaire.help = async (page, tool, n) => {
+  for (let i = 0; i < n; i++) {
+    if (tool === 'undo') { await solitaire.move(page); await sleep(page, 120); }
+    await page.click(`[data-tool=${tool}]`); await sleep(page, 120);
+  }
+};
+solitaire.playLast = async (page) => { await solitaire.move(page); await sleep(page, 300); await solitaire.finish(page); };
+
 mahjong.damaged = (g) => ({ 'a face that does not exist': { ...g, faces: g.faces.map((f, i) => (i ? f : 99)) }, 'an empty face': { ...g, faces: g.faces.map((f, i) => (i ? f : null)) }, 'bad history': { ...g, history: [5, null] }, 'half a stage number': { ...g, s: 1.5 } });
 solitaire.damaged = (g) => ({ 'undo is not a list': { ...g, undo: 7 }, 'a broken undo board': { ...g, undo: [{ tab: 3 }] }, 'no foundations': { ...g, found: [], tab: g.tab }, 'a card that does not exist': { ...g, stock: [99, ...g.stock.slice(1)] }, 'the same card twice': { ...g, stock: [g.stock[1], ...g.stock.slice(1)] }, 'half a stage number': { ...g, s: 1.5 } });
 
 export async function mahjongGuards(page, ctx) {
   const { check } = ctx, K = mahjong;
   await campaignGuards(page, ctx, K);
+  await starWins(page, ctx, K);
   // a free win, leaving and coming back before its pop-up
   const g = { ...K.free() }, take = MJ.dealWithOrder(MJ.build(MJ.layoutById('garden')), 5).order;
   for (const [a, b] of take.slice(0, -1)) { g.history.push([a, b, g.faces[a], g.faces[b]]); g.faces[a] = g.faces[b] = -1; }
@@ -344,6 +401,7 @@ export async function mahjongGuards(page, ctx) {
 export async function solitaireGuards(page, ctx) {
   const { check } = ctx, K = solitaire, g = K.stage(2, 9);
   await campaignGuards(page, ctx, K);
+  await starWins(page, ctx, K);
   await solitaireUndo(page, ctx);
   // last trip, a dead deck, and one useful move: 6 of hearts onto the 7 of clubs frees the 7 of spades
   const tops = [[6, 18], [45], [48], [9], [50], [11], [41]], used = new Set([0, 1, 2, 3, 4, 5, 25, ...tops.flat()]);
