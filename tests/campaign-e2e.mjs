@@ -334,8 +334,9 @@ export async function mahjongGuards(page, ctx) {
   await sleep(page, 1900); page.off('pageerror', note);
   check('mahjong: a hint left glowing does no harm on the next board', !errors.length, errors[0]);
   // the stuck pop-up waits for another pop-up to close
-  await playing(page, K, K.nearly(0, 3)); await open(page, K, { campaign: won(9), stage: K.stuck(0, 9) });
-  await campaign(page); await page.click('[data-tool=new]'); await sleep(page, 900); await page.click('[data-act=close]');
+  await open(page, K, { campaign: won(9), stage: K.stuck(0, 9) });
+  await page.evaluate(() => { document.querySelector('[data-go=campaign]').click(); document.querySelector('[data-tool=new]').click(); }); // before the pop-up's half second is up
+  await sleep(page, 900); await page.click('[data-act=close]');
   await page.waitForTimeout(1200);
   check('mahjong: no more moves still shows after another pop-up', (await page.locator('#modal:visible h2').textContent().catch(() => '')) === 'No more moves');
 }
