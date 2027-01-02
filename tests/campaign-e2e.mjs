@@ -254,8 +254,9 @@ export async function hubCampaign(page, { check }) {
   const line = (K) => page.locator(`a[href="${K.path.slice(1)}"] small`).textContent();
   for (const K of Object.values(GAMES)) {
     const says = async (name, save, text) => { await openHub(page, () => save); const t = await line(K); check(`hub: ${K.game} card shows ${name}`, t.includes(text), t); };
-    await says('a stage in progress', { campaign: won(28), stage: K.stage(2, 8), current: null }, `Campaign stage in progress: ${C.REALMS[K.game][2].name}, stage 9`);
-    await says('a boss in progress', { campaign: won(29), stage: K.stage(2, 9), current: null }, `Campaign stage in progress: ${C.REALMS[K.game][2].name}, boss`);
+    await says('a stage in progress', { campaign: won(28), stage: K.stage(2, 8), current: null }, `Campaign: ${C.REALMS[K.game][2].name}, stage 9`);
+    await says('a boss in progress', { campaign: won(29), stage: K.stage(2, 9), current: null }, `Campaign: ${C.REALMS[K.game][2].name}, boss`);
+    check(`hub: ${K.game} campaign line is not cut off`, await page.locator(`a[href="${K.path.slice(1)}"] small`).evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
     await says('campaign stars', { campaign: won(10), stage: null, current: null }, '★ 21 of 150 campaign stars');
   }
 

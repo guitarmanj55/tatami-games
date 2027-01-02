@@ -11,7 +11,7 @@ const winsText = st => st && st.won ? `${st.won} win${st.won > 1 ? 's' : ''}${st
 // A game's line once its campaign is under way: the stage in play, else the stars so far
 function campaignLine(game, save) {
   const g = save.stage, R = g && Campaign.REALMS[game][g.r], stars = Campaign.starsTotal(save.campaign || {});
-  if (R) return `Campaign stage in progress: ${R.name}, ${g.s === Campaign.BOSS ? 'boss' : 'stage ' + (g.s + 1)}`;
+  if (R) return `Campaign: ${R.name}, ${g.s === Campaign.BOSS ? 'boss' : 'stage ' + (g.s + 1)}`;
   return stars ? `★ ${stars} of 150 campaign stars` : '';
 }
 
